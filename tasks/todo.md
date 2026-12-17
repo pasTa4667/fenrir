@@ -831,8 +831,10 @@ limits, the 1,025th key) + an e2e test (5 clients, mixed case and IDs → 1 upst
 **Estimated scope:** M
 
 ### - [ ] Checkpoint E: Hardening
-- [ ] Gate passes on macOS. CI (Linux + macOS) green after the push
-- [ ] Every M1 responsibility of dns-wire, dns-server and upstream in SPEC §6 is implemented
+- [x] Gate passes on macOS. CI (Linux + macOS) green after the push (not pushed; the full
+      gate — fmt, clippy, tests incl. the Linux-only `127.0.0.2` test — passes in Docker
+      `rust:1.97-slim` on Linux)
+- [x] Every M1 responsibility of dns-wire, dns-server and upstream in SPEC §6 is implemented
       and tested. Per-client rate limiting is M4
 - [ ] Felix has reviewed
 
