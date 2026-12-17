@@ -18,6 +18,7 @@
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
 
+mod coalesce;
 mod forwarder;
 mod health;
 mod resolve;
@@ -25,6 +26,7 @@ mod tcp;
 mod transport;
 mod udp;
 
+pub use coalesce::Coalescing;
 pub use forwarder::{Forwarder, ForwarderOptions};
 pub use resolve::{Resolve, ResolveError, ResolveMeta, RouteId};
 pub use tcp::{Do53Transport, TcpTransport};

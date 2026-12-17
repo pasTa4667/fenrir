@@ -88,7 +88,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.20 Reply from the arrival address (`IP_PKTINFO` / `IPV6_RECVPKTINFO`) ⚠ risk
 - [x] M1.21 Client ACL: answer only directly connected subnets (ADR-007)
 - [x] M1.22 upstream: multiple upstreams, failover, health
-- [ ] M1.23 upstream: coalesce identical in-flight queries (ADR-008)
+- [x] M1.23 upstream: coalesce identical in-flight queries (ADR-008)
 
 **Checkpoint E:** every M1 capability from SPEC §6 is implemented and tested → push.
 

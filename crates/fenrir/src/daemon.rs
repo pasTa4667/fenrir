@@ -8,7 +8,9 @@ use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
 };
 use fenrir_dns_wire::QueryKey;
-use fenrir_upstream::{Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError};
+use fenrir_upstream::{
+    Coalescing, Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError,
+};
 use tokio::runtime::{Builder, LocalOptions};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinSet;
@@ -39,8 +41,9 @@ impl Transport for UpstreamTransport {
     }
 }
 
-/// The daemon's one resolver type (ADR-005).
-pub type Resolver = Forwarder<UpstreamTransport>;
+/// The daemon's one resolver type (ADR-005): the forwarder, with identical in-flight
+/// queries coalesced (SPEC-upstream §8).
+pub type Resolver = Coalescing<Forwarder<UpstreamTransport>>;
 type Handler = ForwardHandler<Resolver>;
 
 /// Every socket bound, ready to [`run`](Self::run).
@@ -73,7 +76,8 @@ impl Daemon {
             max_udp_payload: config.server.max_udp_payload,
             ..ServerOptions::default()
         };
-        let handler = ForwardHandler::new(forwarder, config.server.max_udp_payload);
+        let resolver = Coalescing::new(forwarder);
+        let handler = ForwardHandler::new(resolver, config.server.max_udp_payload);
         let extra = config.server.extra_networks.iter().map(|n| n.0).collect();
         let acl = ClientAcl::new(extra, Box::new(SystemInterfaces))
             .context("reading interface addresses for the client ACL")?;

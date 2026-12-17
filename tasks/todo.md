@@ -791,28 +791,38 @@ Manual: `servers = ["192.0.2.1", "9.9.9.9"]`: 8 `dig`s all NOERROR; three took 1
 
 **Estimated scope:** M
 
-### - [ ] M1.23 upstream: coalesce identical in-flight queries (ADR-008)
+### - [x] M1.23 upstream: coalesce identical in-flight queries (ADR-008)
 
 **Description:** When several clients ask the same question at the same time, only one
 upstream query goes out, and everyone gets that answer (ARCHITECTURE §4.1). The key is
 `QueryKey`, so a CD=0 query never shares an answer with a CD=1 query.
 
 **Acceptance criteria:**
-- [ ] Runtime-local in-flight map keyed by `QueryKey` (no locks), placed as SPEC-upstream
+- [x] Runtime-local in-flight map keyed by `QueryKey` (no locks), placed as SPEC-upstream
       decides (inside the forwarder or as a decorator). Waiters share the response bytes (`Rc`)
       and copy them into their own `out`
-- [ ] The map entry is removed on success, error or cancellation. No waiter is left hanging
-- [ ] Bounded: max in-flight keys and max waiters per key, with the overflow behavior the spec
+- [x] The map entry is removed on success, error or cancellation. No waiter is left hanging
+- [x] Bounded: max in-flight keys and max waiters per key, with the overflow behavior the spec
       defines
-- [ ] Tests:
+- [x] Tests:
       - 10 identical concurrent queries → `FakeUpstream` sees 1
       - different CD → 2
       - different letter case → 1
       - an error reaches every waiter
 
 **Verification:**
-- [ ] `cargo test -p fenrir-upstream --test coalesce`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-upstream --test coalesce`
+- [x] Gate passes
+
+**Implementation note:** `Coalescing<R: Resolve>` decorator (SPEC-upstream §8): a
+`QueryKey → Rc<Slot>` map in a `RefCell`; the first caller spawns one local task that calls
+the inner resolver, stores `Result<(Rc<[u8]>, ResolveMeta), ResolveError>`, removes the entry
+and wakes everyone (`Notify::notify_waiters`, registered before the check). Waiters copy the
+bytes into their own `out`; a guard keeps the waiter count right on cancellation. Limits
+1,024 keys / 256 waiters, beyond them uncoalesced (`with_limits` for tests). The daemon's
+`Resolver` is now `Coalescing<Forwarder<UpstreamTransport>>`. 7 tests in `tests/coalesce.rs`
+(10 → 1 upstream query, CD splits, case joins, error to all, dropped first caller, both
+limits, the 1,025th key) + an e2e test (5 clients, mixed case and IDs → 1 upstream query).
 
 **Dependencies:** M1.12, M1.15
 

@@ -148,3 +148,45 @@ async fn dnssec_ok_client_gets_an_opt_with_do() {
     let sent = Message::from_vec(&fake.received()[0].bytes).unwrap();
     assert!(sent.edns.unwrap().flags().dnssec_ok, "DO went upstream");
 }
+
+#[tokio::test(flavor = "local")]
+async fn identical_concurrent_queries_share_one_upstream_query() {
+    let fake = FakeUpstream::start().await;
+    // Slower than the clients' sends, faster than start()'s 50 ms attempt timeout.
+    fake.script("popular.test", Script::Delay(Duration::from_millis(30)));
+    let first = start(fake.addr()).await;
+    let addr = first.peer_addr().unwrap();
+    let mut clients = vec![first];
+    for _ in 0..4 {
+        let c = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        c.connect(addr).await.unwrap();
+        clients.push(c);
+    }
+    // Different IDs and letter case: still the same question.
+    for (i, c) in clients.iter().enumerate() {
+        let name = if i % 2 == 0 {
+            "popular.test"
+        } else {
+            "POPULAR.test"
+        };
+        let id = u16::try_from(i).unwrap();
+        c.send(&QueryBuilder::new(name, 1).id(id).build())
+            .await
+            .unwrap();
+    }
+    for (i, c) in clients.iter().enumerate() {
+        let mut buf = vec![0; 4096];
+        let len = timeout(Duration::from_secs(5), c.recv(&mut buf))
+            .await
+            .unwrap()
+            .unwrap();
+        let reply = Message::from_vec(&buf[..len]).unwrap();
+        assert_eq!(usize::from(reply.metadata.id), i);
+        assert_eq!(reply.answers.len(), 1);
+    }
+    assert_eq!(
+        fake.received().len(),
+        1,
+        "one upstream query for five clients"
+    );
+}
