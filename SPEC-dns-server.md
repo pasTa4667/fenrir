@@ -204,6 +204,12 @@ runs for specific-address sockets too, so there is one code path.
 instead of a wildcard. That is documented in this spec before code changes. TCP needs
 none of this: an accepted stream's local address is the arrival address.
 
+**As built (M1.20):** the primary path works on both OSes; no fallback was needed. The
+reply's v4 pktinfo sets `ipi_spec_dst` to the received destination and `ipi_ifindex` 0
+(routing picks the interface; macOS ignores the source otherwise); v6 echoes address and
+interface (link-local needs it). A multicast/broadcast destination, or a missing control
+message, leaves the source to the kernel.
+
 ## 8. Client ACL (M1.21, ADR-007)
 
 ```rust

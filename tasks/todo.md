@@ -680,7 +680,7 @@ upstream sees UDP→TCP twice). Manual (Checkpoint D): `dig`, `dig +tcp … AAAA
 
 ## Phase E: Hardening (rest of M1 scope)
 
-### - [ ] M1.20 Reply from the arrival address (`IP_PKTINFO` / `IPV6_RECVPKTINFO`) ⚠
+### - [x] M1.20 Reply from the arrival address (`IP_PKTINFO` / `IPV6_RECVPKTINFO`) ⚠
 
 **Description:** On a wildcard socket (`0.0.0.0` / `[::]`), the kernel tells us which local
 address each query arrived on, and the reply is sent from that address. Without this, a
@@ -688,18 +688,27 @@ multi-homed host can reply from the wrong source, and clients drop the reply. Th
 highest-risk M1 task, so it comes first in the phase.
 
 **Acceptance criteria:**
-- [ ] The UDP listener reads the destination address from the control message (nix `recvmsg`)
+- [x] The UDP listener reads the destination address from the control message (nix `recvmsg`)
       and replies with `sendmsg` + pktinfo from that address. `Request.local` is filled in
-- [ ] Integrated with tokio readiness (`try_io` / `AsyncFd`). Never blocks the runtime thread
-- [ ] Works on Linux and macOS. If macOS can't do it, the portable fallback from
+- [x] Integrated with tokio readiness (`try_io` / `AsyncFd`). Never blocks the runtime thread
+- [x] Works on Linux and macOS. If macOS can't do it, the portable fallback from
       SPEC-dns-server (one socket per address) is used and documented
-- [ ] Tests:
+- [x] Tests:
       - `127.0.0.1` / `::1` on a wildcard socket (both OSes)
       - Linux only: a query to `127.0.0.2` gets its reply from `127.0.0.2`
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server --test pktinfo`
-- [ ] Gate passes. CI on Linux runs the `127.0.0.2` test
+- [x] `cargo test -p fenrir-dns-server --test pktinfo`
+- [x] Gate passes. CI on Linux runs the `127.0.0.2` test (run locally in Docker `rust:1.97-slim`; hosted CI pending the push)
+
+**Implementation note:** `pktinfo.rs`: `IP_PKTINFO` / `IPV6_RECVPKTINFO` via nix
+`setsockopt`, `recvmsg`/`sendmsg` inside `UdpSocket::async_io`/`try_io` (no `unsafe`, no new
+dependency; `nix` added to dns-server). The macOS primary path works, so no fallback (SPEC-
+dns-server §7 "As built"). `Request.local` is the arrival address on UDP and the stream's local
+address on TCP. 5 tests in `tests/pktinfo.rs` (v4/v6 wildcard, specific address, TCP, Linux
+`127.0.0.2`). The Linux test was run in Docker (`rust:1.97-slim`, arm64) with the full
+workspace suite + clippy; disabling the v4 pktinfo send makes it fail there (macOS's single
+loopback address can't show the send side).
 
 **Dependencies:** M1.9
 

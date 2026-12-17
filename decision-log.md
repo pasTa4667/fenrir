@@ -28,3 +28,5 @@ Each entry: what was decided, why, and where it lives. Newest last.
 | 20 | M1.17 | `ForwardHandler::new` takes the payload size to advertise (`server.max_udp_payload`, default 1232), so the reply OPT and the server's truncation limit agree. | handler.rs |
 | 21 | M1.18 | TCP idle/partial-frame tests use real time (200 ms timeout) instead of `tokio::time::pause`, which the todo suggested (see #5). | dns-server tests/tcp.rs |
 | 22 | M1.18 | The daemon binds TCP on the UDP listener's resolved address (same port, also for port 0). A TCP reply write gets its own idle-timeout deadline. Handler `Drop` on TCP sends nothing and keeps the connection open. | daemon.rs, tcp.rs, SPEC-daemon §4 |
+| 23 | M1.20 | IPv4 replies set `ipi_spec_dst` = received destination with `ipi_ifindex` = 0 (not the received interface), because XNU uses the source address only without an interface; IPv6 echoes both. Broadcast/multicast destinations fall back to kernel source selection. | pktinfo.rs, SPEC-dns-server §7 |
+| 24 | M1.20 | Linux-only tests were verified locally in Docker (`rust:1.97-slim`); hosted CI still needs the push. | — |

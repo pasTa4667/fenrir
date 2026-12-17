@@ -9,6 +9,7 @@ repository.workspace = true
 
 [dependencies]
 fenrir-dns-wire.workspace = true
+nix.workspace = true
 socket2.workspace = true
 tokio.workspace = true
 tracing.workspace = true

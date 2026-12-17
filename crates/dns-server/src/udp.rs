@@ -2,10 +2,11 @@
 //!
 //! The receive loop applies the admission rules inline, so garbage costs no task and no
 //! allocation. Each admitted query is copied and handled in its own local task, so a slow
-//! upstream never delays other clients. The number of such tasks is capped.
+//! upstream never delays other clients. The number of such tasks is capped. Every reply
+//! leaves from the address its query arrived on (`pktinfo`).
 
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::rc::Rc;
 
 use fenrir_dns_wire::{QueryView, write_truncated};
@@ -14,6 +15,7 @@ use tokio::net::UdpSocket;
 use tracing::{debug, info, trace};
 
 use crate::admit::{Admission, admit};
+use crate::pktinfo::{self, Arrival};
 use crate::stats::bump;
 use crate::{Handler, MAX_QUERY_LEN, Outcome, Protocol, Request, Shared, Slot};
 
@@ -37,6 +39,7 @@ impl<H: Handler + 'static> UdpListener<H> {
         if let Some(size) = shared.options.send_buffer_size {
             socket.set_send_buffer_size(size)?;
         }
+        pktinfo::enable(&socket, addr.is_ipv6())?;
         socket.set_nonblocking(true)?;
         socket.bind(&addr.into())?;
         let socket = UdpSocket::from_std(socket.into())?;
@@ -60,12 +63,13 @@ impl<H: Handler + 'static> UdpListener<H> {
         // One byte more than the cap: a datagram that fills it was too long (the kernel
         // truncated the rest), and rule 1 drops it.
         let mut buf = vec![0; MAX_QUERY_LEN + 1];
+        let mut control = pktinfo::control_buffer();
         let mut reply = Vec::new();
         loop {
-            match self.socket.recv_from(&mut buf).await {
-                Ok((len, client)) => {
+            match pktinfo::recv(&self.socket, &mut buf, &mut control).await {
+                Ok((len, client, arrival)) => {
                     if let Some(packet) = buf.get(..len) {
-                        self.on_datagram(packet, client, &mut reply);
+                        self.on_datagram(packet, client, arrival, &mut reply);
                     }
                 }
                 Err(error) => {
@@ -77,14 +81,20 @@ impl<H: Handler + 'static> UdpListener<H> {
         }
     }
 
-    fn on_datagram(&self, packet: &[u8], client: SocketAddr, reply: &mut Vec<u8>) {
+    fn on_datagram(
+        &self,
+        packet: &[u8],
+        client: SocketAddr,
+        arrival: Option<Arrival>,
+        reply: &mut Vec<u8>,
+    ) {
         let stats = &self.shared.stats;
         bump(&stats.udp_received);
         match admit(packet, reply, stats) {
             Admission::Drop => trace!(%client, "dropped"),
             // Never wait here: if the socket buffer is full, this reply is dropped.
             Admission::Reply => {
-                if let Err(error) = self.socket.try_send_to(reply, client) {
+                if let Err(error) = pktinfo::try_send(&self.socket, reply, client, arrival) {
                     bump(&stats.io_errors);
                     debug!(%error, %client, "UDP send failed");
                 }
@@ -102,7 +112,8 @@ impl<H: Handler + 'static> UdpListener<H> {
                     socket: Rc::clone(&self.socket),
                     packet: packet.to_vec(),
                     client,
-                    local_addr: self.local_addr,
+                    arrival,
+                    local: arrival.map_or(self.local_addr.ip(), |a| a.ip()),
                 };
                 tokio::task::spawn_local(task.run(slot));
             }
@@ -116,7 +127,8 @@ struct Task<H> {
     socket: Rc<UdpSocket>,
     packet: Vec<u8>,
     client: SocketAddr,
-    local_addr: SocketAddr,
+    arrival: Option<Arrival>,
+    local: IpAddr,
 }
 
 impl<H: Handler> Task<H> {
@@ -129,7 +141,7 @@ impl<H: Handler> Task<H> {
         let req = Request {
             query,
             client: self.client,
-            local: self.local_addr.ip(),
+            local: self.local,
             protocol: Protocol::Udp,
         };
         let mut out = Vec::new();
@@ -142,7 +154,8 @@ impl<H: Handler> Task<H> {
                     write_truncated(&req.query, &mut out);
                     bump(&stats.truncated);
                 }
-                if let Err(error) = self.socket.send_to(&out, self.client).await {
+                let sent = pktinfo::send(&self.socket, &out, self.client, self.arrival).await;
+                if let Err(error) = sent {
                     bump(&stats.io_errors);
                     debug!(%error, client = %self.client, "UDP send failed");
                 }

@@ -8,6 +8,7 @@
 )]
 
 use std::cell::Cell;
+use std::net::IpAddr;
 use std::rc::Rc;
 
 use fenrir_dns_server::{Handler, Outcome, Protocol, Request};
@@ -22,6 +23,8 @@ pub struct State {
     pub release: Notify,
     /// How the last query arrived.
     pub protocol: Cell<Option<Protocol>>,
+    /// The address the last query arrived on (`Request.local`).
+    pub local: Cell<Option<IpAddr>>,
 }
 
 /// Answers NOERROR, except: `drop.test` → Drop, `short.test` → a 4-byte reply, `slow.test`
@@ -32,6 +35,7 @@ impl Handler for TestHandler {
     async fn handle(&self, req: &Request<'_>, out: &mut Vec<u8>) -> Outcome {
         self.0.calls.set(self.0.calls.get() + 1);
         self.0.protocol.set(Some(req.protocol));
+        self.0.local.set(Some(req.local));
         match req.query.qname().as_str() {
             "drop.test" => return Outcome::Drop,
             "short.test" => {

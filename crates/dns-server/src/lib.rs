@@ -20,6 +20,7 @@
 #![deny(clippy::indexing_slicing)]
 
 mod admit;
+mod pktinfo;
 mod stats;
 mod tcp;
 mod udp;
@@ -49,8 +50,8 @@ pub struct Request<'a> {
     pub query: QueryView<'a>,
     /// Who sent the query.
     pub client: SocketAddr,
-    /// The address the query arrived on. Until M1.20 this is the listener's bound IP,
-    /// which is unspecified (`0.0.0.0`/`::`) on a wildcard socket.
+    /// The address the query arrived on, also on a wildcard socket (from `IP_PKTINFO` for
+    /// UDP, the connection's local address for TCP). Replies leave from it.
     pub local: IpAddr,
     /// How the query arrived.
     pub protocol: Protocol,
