@@ -68,7 +68,8 @@ impl Daemon {
             max_udp_payload: config.server.max_udp_payload,
             ..ServerOptions::default()
         };
-        let server = Server::new(ForwardHandler::new(forwarder), options);
+        let handler = ForwardHandler::new(forwarder, config.server.max_udp_payload);
+        let server = Server::new(handler, options);
         let udp = config
             .server
             .listen

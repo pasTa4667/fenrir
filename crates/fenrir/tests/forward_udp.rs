@@ -119,3 +119,32 @@ async fn bind_error_names_the_address() {
     let e = Daemon::bind(&config).err().expect("bind must fail");
     assert!(format!("{e:#}").contains(&addr.to_string()), "{e:#}");
 }
+
+#[tokio::test(flavor = "local")]
+async fn non_edns_client_gets_no_opt() {
+    let fake = FakeUpstream::start().await;
+    let client = start(fake.addr()).await;
+    let reply = ask(&client, &QueryBuilder::new("example.com", 1).build()).await;
+    assert_eq!(reply.answers.len(), 1);
+    assert!(reply.edns.is_none() && reply.additionals.is_empty());
+    // Upstream was still asked with EDNS (SPEC-upstream §4), and answered with an OPT.
+    let sent = Message::from_vec(&fake.received()[0].bytes).unwrap();
+    assert!(sent.edns.is_some());
+}
+
+#[tokio::test(flavor = "local")]
+async fn dnssec_ok_client_gets_an_opt_with_do() {
+    let fake = FakeUpstream::start().await;
+    let client = start(fake.addr()).await;
+    let query = QueryBuilder::new("example.com", 1).edns(4096, true).build();
+    let reply = ask(&client, &query).await;
+    let edns = reply.edns.as_ref().expect("OPT for an EDNS client");
+    assert!(edns.flags().dnssec_ok);
+    assert_eq!(
+        edns.max_payload(),
+        1232,
+        "our size, not the client's or upstream's"
+    );
+    let sent = Message::from_vec(&fake.received()[0].bytes).unwrap();
+    assert!(sent.edns.unwrap().flags().dnssec_ok, "DO went upstream");
+}

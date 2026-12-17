@@ -561,23 +561,34 @@ BADVERS without calling the handler.
 
 **Estimated scope:** S
 
-### - [ ] M1.17 EDNS end to end: forwarder sends OPT, reply OPT handling
+### - [x] M1.17 EDNS end to end: forwarder sends OPT, reply OPT handling
 
 **Description:** Puts the EDNS policy from SPEC-upstream into code. The forwarder always
 speaks EDNS upstream. Clients get an OPT back only if they sent one (RFC 6891 §7).
 
 **Acceptance criteria:**
-- [ ] Upstream queries carry an OPT with our payload size and DO from the key. CD comes from the key
-- [ ] `ForwardHandler` strips the reply's OPT (dns-wire `strip_opt`, which also fixes ARCOUNT)
+- [x] Upstream queries carry an OPT with our payload size and DO from the key. CD comes from the key
+- [x] `ForwardHandler` strips the reply's OPT (dns-wire `strip_opt`, which also fixes ARCOUNT)
       when the client sent none. Otherwise it adjusts the OPT as SPEC-upstream says
-- [ ] End-to-end tests: a non-EDNS client gets no OPT; a DO=1 client gets an OPT with DO set
+- [x] End-to-end tests: a non-EDNS client gets no OPT; a DO=1 client gets an OPT with DO set
 
 **Verification:**
-- [ ] `cargo test -p fenrir --test forward_udp`
-- [ ] `cargo test -p fenrir-dns-wire edns`
-- [ ] Gate passes
-- [ ] Manual: `dig +noedns @127.0.0.1 -p 1053 example.com` shows no OPT section;
+- [x] `cargo test -p fenrir --test forward_udp`
+- [x] `cargo test -p fenrir-dns-wire edns`
+- [x] Gate passes
+- [x] Manual: `dig +noedns @127.0.0.1 -p 1053 example.com` shows no OPT section;
       `dig +dnssec …` shows `do` in the OPT flags
+
+**Implementation note:** `write_query` appends the OPT (1232, DO from the key, ARCOUNT=1).
+New dns-wire `strip_opt` / `set_opt_payload` validate the whole reply first (header, ≤ 1
+question, every envelope, OPT rules) and leave it unchanged on error; the walker now records
+the OPT's offset and its index in the additional section. `ForwardHandler::new(resolver,
+payload_size)` strips the OPT for non-EDNS clients, else sets `server.max_udp_payload`;
+malformed replies → SERVFAIL. Also adds SPEC-daemon §5 rule 2 (signed query → REFUSED),
+which needed M1.15's `is_signed`. Tests: 4 new dns-wire unit tests (strip at every OPT position
+with compressed owners re-decoding, absent/malformed unchanged, payload edit touches only
+CLASS), forwarder checks OPT + DO upstream, 4 handler tests, 2 end-to-end. Manual:
+`dig +noedns` shows no OPT; `dig +dnssec` shows `flags: do; udp: 1232`, RRSIGs and AD.
 
 **Dependencies:** M1.12, M1.14, M1.15
 

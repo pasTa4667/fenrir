@@ -7,7 +7,7 @@
 //! it (RFC 4343 §4.1). Nothing is ever inserted or removed, so compression pointers stay valid.
 
 use crate::edns::{Edns, write_opt};
-use crate::header::{HEADER_LEN, Header};
+use crate::header::{HEADER_LEN, Header, ParseError};
 use crate::key::QueryKey;
 use crate::query::{QueryView, Question};
 use crate::rr::{Sections, walk};
@@ -24,6 +24,8 @@ const RD: u8 = 0x01;
 const RA: u8 = 0x80;
 /// Header byte 3: CD.
 const CD: u8 = 0x10;
+/// Header bytes 10–11: ARCOUNT.
+const ARCOUNT: core::ops::Range<usize> = 10..12;
 
 /// Response codes the writers emit (RFC 1035 §4.1.1, RFC 6891 §6.1.3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +107,53 @@ pub fn write_truncated(q: &QueryView<'_>, out: &mut Vec<u8>) {
     {
         *flags0 |= TC;
     }
+}
+
+/// Removes the OPT record from a reply (for a client that sent none, RFC 6891 §7), together
+/// with any additional records after it; ARCOUNT becomes the number before it. Nothing else
+/// moves, so compression pointers stay valid (SPEC-dns-wire §5). Validates the whole message
+/// first. `Ok(false)` if there is no OPT. On error, the packet is unchanged.
+pub fn strip_opt(packet: &mut Vec<u8>) -> Result<bool, ParseError> {
+    let Some((at, before)) = find_reply_opt(packet)? else {
+        return Ok(false);
+    };
+    // Validated above: `at` is inside the packet and the header is complete.
+    if let Some(arcount) = packet.get_mut(ARCOUNT) {
+        arcount.copy_from_slice(&before.to_be_bytes());
+    }
+    packet.truncate(at);
+    Ok(true)
+}
+
+/// Sets the UDP payload size of a reply's OPT to `size`, so it advertises our capacity, not
+/// the upstream's (RFC 6891 §6.2.3). Validates the whole message first. `Ok(false)` if there
+/// is no OPT. On error, the packet is unchanged.
+pub fn set_opt_payload(packet: &mut [u8], size: u16) -> Result<bool, ParseError> {
+    let Some((at, _)) = find_reply_opt(packet)? else {
+        return Ok(false);
+    };
+    // The OPT owner is one zero byte, then TYPE; CLASS (the payload size) follows.
+    match packet.get_mut(at + 3..at + 5) {
+        Some(class) => {
+            class.copy_from_slice(&size.to_be_bytes());
+            Ok(true)
+        }
+        None => Err(ParseError::Truncated),
+    }
+}
+
+/// Validates a whole reply (header, at most one question, every record envelope, OPT rules)
+/// and returns where its OPT starts and how many additional records precede it.
+fn find_reply_opt(packet: &[u8]) -> Result<Option<(usize, u16)>, ParseError> {
+    let header = Header::parse(packet)?;
+    let start = match header.qdcount {
+        0 => HEADER_LEN,
+        1 => Question::read(packet)?.end,
+        n => return Err(ParseError::QuestionCount(n)),
+    };
+    let mut found = Sections::default();
+    walk(packet, &header, start, &mut found)?;
+    Ok(found.opt_at)
 }
 
 /// Writes a FORMERR reply for a packet that may not parse, into `out` (cleared first).
@@ -417,6 +466,94 @@ mod tests {
             assert_eq!(m.edns.is_some(), edns);
             assert_eq!(out.len(), q.question_end() + if edns { 11 } else { 0 });
         }
+    }
+
+    /// A reply to `example.com.` A with an answer, then additional records: an A record
+    /// before the OPT if `before`, the OPT (DO=1, payload 4096), an A record after it if
+    /// `after`. Every owner is a pointer to the question name.
+    fn reply_with_opt(before: bool, after: bool) -> Vec<u8> {
+        let mut r = reply(0x42, "example.com.");
+        let a = [0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 9];
+        let mut arcount = 1;
+        if before {
+            r.extend_from_slice(&a);
+            arcount += 1;
+        }
+        r.extend_from_slice(&[0, 0, 41, 0x10, 0, 0, 0, 0x80, 0, 0, 0]);
+        if after {
+            r.extend_from_slice(&a);
+            arcount += 1;
+        }
+        r[11] = arcount;
+        r
+    }
+
+    #[test]
+    fn response_strip_opt_removes_it_and_what_follows() {
+        for (before, after) in [(false, false), (true, false), (false, true), (true, true)] {
+            let mut r = reply_with_opt(before, after);
+            let original = r.clone();
+            assert_eq!(strip_opt(&mut r), Ok(true));
+            let opt_at = original.len() - 11 - if after { 16 } else { 0 };
+            assert_eq!(r.len(), opt_at, "truncated at the OPT");
+            assert_eq!(
+                &r[12..opt_at],
+                &original[12..opt_at],
+                "nothing before it moved"
+            );
+            let m = Message::from_vec(&r).unwrap();
+            assert!(m.edns.is_none());
+            assert_eq!(m.additionals.len(), usize::from(before));
+            // Compressed owners still decode.
+            assert_eq!(m.answers[0].name.to_ascii(), "example.com.");
+        }
+    }
+
+    #[test]
+    fn response_strip_opt_absent_and_malformed() {
+        let mut r = reply(1, "example.com.");
+        let original = r.clone();
+        assert_eq!(strip_opt(&mut r), Ok(false));
+        assert_eq!(r, original);
+        let mut duplicate = reply_with_opt(false, false);
+        duplicate[11] = 2;
+        duplicate.extend_from_slice(&[0, 0, 41, 2, 0, 0, 0, 0, 0, 0, 0]);
+        let mut trailing = reply_with_opt(false, false);
+        trailing.push(0);
+        let mut short = reply_with_opt(false, false);
+        short.pop();
+        let cases = [
+            (duplicate, ParseError::DuplicateOpt),
+            (trailing, ParseError::TrailingData),
+            (short, ParseError::Truncated),
+            (vec![0; 11], ParseError::Truncated),
+        ];
+        for (mut r, error) in cases {
+            let original = r.clone();
+            let stripped = strip_opt(&mut r);
+            assert_eq!(r, original, "unchanged on error");
+            assert_eq!(set_opt_payload(&mut r, 1232), stripped);
+            assert_eq!(r, original);
+            assert_eq!(stripped, Err(error));
+        }
+    }
+
+    #[test]
+    fn response_set_opt_payload() {
+        let mut r = reply_with_opt(true, true);
+        let original = r.clone();
+        assert_eq!(set_opt_payload(&mut r, 1232), Ok(true));
+        assert_eq!(r.len(), original.len());
+        let m = Message::from_vec(&r).unwrap();
+        let edns = m.edns.unwrap();
+        assert_eq!((edns.max_payload(), edns.flags().dnssec_ok), (1232, true));
+        assert_eq!(m.additionals.len(), 2);
+        let changed: Vec<usize> = (0..r.len()).filter(|&i| r[i] != original[i]).collect();
+        assert_eq!(changed.len(), 2, "only the CLASS bytes");
+        let mut plain = reply(1, "example.com.");
+        let before = plain.clone();
+        assert_eq!(set_opt_payload(&mut plain, 1232), Ok(false));
+        assert_eq!(plain, before);
     }
 
     #[test]

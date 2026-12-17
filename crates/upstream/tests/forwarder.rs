@@ -54,6 +54,12 @@ fn key(name: &str, cd: bool) -> QueryKey {
     QueryView::parse(&q).unwrap().key()
 }
 
+/// A key with the DO bit set (the client sent an OPT with DO=1).
+fn key_do(name: &str) -> QueryKey {
+    let q = QueryBuilder::new(name, 1).edns(1232, true).build();
+    QueryView::parse(&q).unwrap().key()
+}
+
 fn forwarder(addrs: &[SocketAddr]) -> Forwarder<UdpTransport> {
     let upstreams = addrs.iter().map(|&a| UdpTransport::new(a)).collect();
     Forwarder::new(upstreams, ForwarderOptions::default())
@@ -69,19 +75,27 @@ fn closed_port() -> SocketAddr {
 async fn upstream_query_is_built_from_the_key() {
     let fake = FakeUpstream::start().await;
     let f = forwarder(&[fake.addr()]);
-    for cd in [false, true] {
+    let keys = [
+        (key("WwW.Example.COM", false), false, false),
+        (key("WwW.Example.COM", true), true, false),
+        (key_do("WwW.Example.COM"), false, true),
+    ];
+    for (key, cd, dnssec_ok) in keys {
         let mut out = vec![0xff];
-        let meta = f
-            .resolve(&key("WwW.Example.COM", cd), RouteId::DEFAULT, &mut out)
-            .await
-            .unwrap();
+        let meta = f.resolve(&key, RouteId::DEFAULT, &mut out).await.unwrap();
         assert_eq!(meta.upstream, 0);
         let sent = Message::from_vec(&fake.received().last().unwrap().bytes).unwrap();
         assert_eq!(sent.queries[0].name().to_ascii(), "www.example.com.");
         assert_eq!(sent.metadata.op_code, OpCode::Query);
         assert!(sent.metadata.recursion_desired);
         assert_eq!(sent.metadata.checking_disabled, cd);
-        assert!(sent.edns.is_none() && sent.additionals.is_empty());
+        // Always one OPT with our payload size and the key's DO (SPEC-upstream §4).
+        let edns = sent.edns.as_ref().unwrap();
+        assert_eq!(
+            (edns.max_payload(), edns.flags().dnssec_ok),
+            (1232, dnssec_ok)
+        );
+        assert!(sent.additionals.is_empty());
         let reply = Message::from_vec(&out).unwrap();
         assert_eq!(reply.metadata.id, sent.metadata.id);
         assert_eq!(reply.answers.len(), 1);

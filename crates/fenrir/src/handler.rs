@@ -2,7 +2,10 @@
 //! in M2; all wire logic lives in dns-wire, so this is only glue.
 
 use fenrir_dns_server::{Handler, Outcome, Request};
-use fenrir_dns_wire::{QueryView, Rcode, patch_id, restore_question_case, write_error_response};
+use fenrir_dns_wire::{
+    QueryView, Rcode, patch_id, restore_question_case, set_opt_payload, strip_opt,
+    write_error_response,
+};
 use fenrir_upstream::{Resolve, RouteId};
 use tracing::{debug, trace};
 
@@ -16,12 +19,27 @@ const QTYPE_AXFR: u16 = 252;
 #[derive(Debug)]
 pub struct ForwardHandler<R> {
     resolver: R,
+    /// The UDP payload size our replies' OPT advertises (`server.max_udp_payload`).
+    payload_size: u16,
 }
 
 impl<R: Resolve> ForwardHandler<R> {
-    /// A handler that asks `resolver`.
-    pub fn new(resolver: R) -> Self {
-        Self { resolver }
+    /// A handler that asks `resolver` and advertises `payload_size` to EDNS clients.
+    pub fn new(resolver: R, payload_size: u16) -> Self {
+        Self {
+            resolver,
+            payload_size,
+        }
+    }
+
+    /// Makes the upstream reply this client's: its ID, its question case, and an OPT only if
+    /// it sent one, advertising our size (SPEC-daemon §6). `false` if the reply is malformed.
+    fn adjust(&self, q: &QueryView<'_>, out: &mut Vec<u8>) -> bool {
+        let opt_ok = match q.edns() {
+            None => strip_opt(out).is_ok(),
+            Some(_) => set_opt_payload(out, self.payload_size).is_ok(),
+        };
+        opt_ok && patch_id(out, q.header().id) && restore_question_case(out, q)
     }
 }
 
@@ -31,13 +49,15 @@ impl<R: Resolve> Handler for ForwardHandler<R> {
         if q.header().opcode != OPCODE_QUERY {
             return error_reply(q, Rcode::NotImp, out);
         }
-        if matches!(q.qtype(), QTYPE_AXFR | QTYPE_IXFR) {
+        // A signature covers the client's exact bytes; the rebuilt query can't carry it.
+        if q.is_signed() || matches!(q.qtype(), QTYPE_AXFR | QTYPE_IXFR) {
             return error_reply(q, Rcode::Refused, out);
         }
         match self.resolver.resolve(&q.key(), RouteId::DEFAULT, out).await {
             Ok(meta) => {
-                // The reply carries the upstream query's ID and our lowercase question.
-                if !patch_id(out, q.header().id) || !restore_question_case(out, q) {
+                // The reply carries the upstream query's ID, our lowercase question and the
+                // upstream's OPT.
+                if !self.adjust(q, out) {
                     debug!(
                         qname = q.qname().as_str(),
                         "upstream reply couldn't be adjusted"
@@ -78,7 +98,7 @@ mod tests {
     use fenrir_dns_wire::QueryKey;
     use fenrir_testkit::QueryBuilder;
     use fenrir_upstream::{ResolveError, ResolveMeta};
-    use hickory_proto::op::{Message, OpCode, Query, ResponseCode};
+    use hickory_proto::op::{Edns, Message, OpCode, Query, ResponseCode};
     use hickory_proto::rr::rdata::A;
     use hickory_proto::rr::{Name, RData, Record, RecordType};
 
@@ -108,7 +128,8 @@ mod tests {
         }
     }
 
-    /// An upstream-style reply: ID 0x9999, lowercase question `name`, one A record.
+    /// An upstream-style reply: ID 0x9999, lowercase question `name`, one A record, and an
+    /// OPT (payload 4096, DO=1), as upstreams send since we always ask with EDNS.
     fn upstream_reply(name: &str) -> Vec<u8> {
         let name = Name::from_ascii(name).unwrap();
         let mut m = Message::response(0x9999, OpCode::Query);
@@ -118,13 +139,16 @@ mod tests {
             300,
             RData::A(A::new(192, 0, 2, 1)),
         ));
+        let mut edns = Edns::new();
+        edns.set_max_payload(4096).set_dnssec_ok(true);
+        m.set_edns(edns);
         m.to_vec().unwrap()
     }
 
     /// Handles `packet` with `fake`; returns the outcome, the decoded reply and the
     /// number of resolver calls.
     async fn handle(fake: Fake, packet: &[u8]) -> (Outcome, Message, u32) {
-        let handler = ForwardHandler::new(fake);
+        let handler = ForwardHandler::new(fake, 1232);
         let req = Request {
             query: QueryView::parse(packet).unwrap(),
             client: "127.0.0.1:5353".parse().unwrap(),
@@ -154,6 +178,45 @@ mod tests {
         assert_eq!(m.queries[0].name().to_ascii(), "ExAmple.COM.");
         assert_eq!(m.answers[0].data, RData::A(A::new(192, 0, 2, 1)));
         assert_eq!(calls, 1);
+        // The client sent no OPT, so it gets none (RFC 6891 §7).
+        assert!(m.edns.is_none() && m.additionals.is_empty());
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn handler_edns_client_gets_our_payload_size() {
+        let f = fake(Ok(upstream_reply("example.com.")));
+        let q = QueryBuilder::new("example.com", 1).edns(4096, true).build();
+        let (_, m, _) = handle(f, &q).await;
+        assert_eq!(m.metadata.response_code, ResponseCode::NoError);
+        let edns = m.edns.unwrap();
+        assert_eq!((edns.max_payload(), edns.flags().dnssec_ok), (1232, true));
+        assert_eq!(m.answers.len(), 1);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn handler_servfail_when_the_reply_is_malformed() {
+        let mut reply = upstream_reply("example.com.");
+        reply.push(0); // trailing byte: strip_opt refuses the message
+        for q in [
+            QueryBuilder::new("example.com", 1).build(),
+            QueryBuilder::new("example.com", 1)
+                .edns(1232, false)
+                .build(),
+        ] {
+            let (_, m, _) = handle(fake(Ok(reply.clone())), &q).await;
+            assert_eq!(m.metadata.response_code, ResponseCode::ServFail);
+        }
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn handler_refuses_signed_queries() {
+        let f = fake(Ok(upstream_reply("example.com.")));
+        let mut q = QueryBuilder::new("example.com", 1).build();
+        q[11] = 1; // ARCOUNT: a TSIG record follows
+        q.extend_from_slice(&[0, 0, 250, 0, 255, 0, 0, 0, 0, 0, 1, 0]);
+        let (_, m, calls) = handle(f, &q).await;
+        assert_eq!(m.metadata.response_code, ResponseCode::Refused);
+        assert_eq!(calls, 0);
     }
 
     #[tokio::test(flavor = "local")]

@@ -21,6 +21,8 @@ const TYPE_TSIG: u16 = 250;
 pub(crate) struct Sections {
     /// The first OPT whose envelope was complete.
     pub(crate) edns: Option<Edns>,
+    /// Where that OPT starts, and how many additional records precede it.
+    pub(crate) opt_at: Option<(usize, u16)>,
     /// A TSIG or SIG record is in the additional section.
     pub(crate) signed: bool,
 }
@@ -47,8 +49,8 @@ pub(crate) fn walk(
         (Section::Additional, header.arcount),
     ];
     for (section, count) in sections {
-        for _ in 0..count {
-            pos = record(packet, pos, section, found)?;
+        for index in 0..count {
+            pos = record(packet, pos, (section, index), found)?;
         }
     }
     if pos == packet.len() {
@@ -58,11 +60,11 @@ pub(crate) fn walk(
     }
 }
 
-/// Checks one record at `pos` and returns the offset after it.
+/// Checks one record at `pos`, the `index`th of its section, and returns the offset after it.
 fn record(
     packet: &[u8],
     pos: usize,
-    section: Section,
+    (section, index): (Section, u16),
     found: &mut Sections,
 ) -> Result<usize, ParseError> {
     let name_end = skip_name(packet, pos)?;
@@ -88,6 +90,7 @@ fn record(
     if section != Section::Additional {
         return Err(ParseError::OptOutsideAdditional);
     }
+    found.opt_at = Some((pos, index));
     // The owner must be the root, written as one zero byte, not a pointer (RFC 6891 §6.1.2).
     if name_end != pos + 1 {
         return Err(ParseError::NonRootOpt);

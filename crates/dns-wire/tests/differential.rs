@@ -13,7 +13,8 @@
 
 use fenrir_dns_wire::{
     NameBuf, NameError, ParseError, QueryView, Rcode, patch_id, response_matches,
-    restore_question_case, write_error_response, write_formerr,
+    restore_question_case, set_opt_payload, strip_opt, write_error_response, write_formerr,
+    write_truncated,
 };
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
 use hickory_proto::rr::rdata::A;
@@ -350,12 +351,18 @@ fn exercise_everything(packet: &[u8]) {
     let _ = NameBuf::read(packet, 12);
     let mut copy = packet.to_vec();
     patch_id(&mut copy, 1);
+    // As if it were a reply: OPT edits validate first and leave bad packets unchanged.
+    let mut edited = packet.to_vec();
+    if set_opt_payload(&mut edited, 1232).is_err() || strip_opt(&mut edited).is_err() {
+        assert_eq!(edited, packet);
+    }
     if let Ok(q) = QueryView::parse(packet) {
         let _ = (q.edns(), q.is_signed());
         let key = q.key();
         for rcode in [Rcode::NoError, Rcode::ServFail, Rcode::BadVers] {
             let _ = write_error_response(&q, rcode, &mut out);
         }
+        write_truncated(&q, &mut out);
         // Treat the packet as its own reply: exercises match and case restore.
         response_matches(packet, q.header().id, &key);
         restore_question_case(&mut copy, &q);
