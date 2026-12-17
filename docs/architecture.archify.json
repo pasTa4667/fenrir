@@ -1,0 +1,336 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Fenrir — runtime architecture",
+    "output": "architecture.html",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1250,
+      640
+    ],
+    "views": [
+      {
+        "id": "query-path",
+        "label": "One DNS query",
+        "focus": [
+          "devices",
+          "server",
+          "pipeline",
+          "policy",
+          "cache",
+          "resolver",
+          "internet"
+        ],
+        "note": "Local subnets only (ADR-007). Parse, decide, answer from cache or resolve upstream. One QueryKey for cache and merging (ADR-008)."
+      },
+      {
+        "id": "blocking",
+        "label": "Blocking decision",
+        "focus": [
+          "pipeline",
+          "policy",
+          "gravity"
+        ],
+        "note": "An immutable policy snapshot reads the memory-mapped gravity hash set; updates swap in atomically."
+      },
+      {
+        "id": "observability",
+        "label": "Query log and API",
+        "focus": [
+          "pipeline",
+          "querylog",
+          "store",
+          "api"
+        ],
+        "note": "Events leave the hot path via try_send and reach SQLite in one batch per minute."
+      }
+    ]
+  },
+  "components": [
+    {
+      "id": "devices",
+      "type": "external",
+      "label": "LAN devices",
+      "sublabel": "IPv4 + IPv6 · same subnet",
+      "pos": [
+        40,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "dns-server",
+      "sublabel": "local-subnet ACL · rate limit",
+      "pos": [
+        290,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "pipeline",
+      "type": "backend",
+      "label": "pipeline",
+      "sublabel": "hot path · no alloc",
+      "pos": [
+        540,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ],
+      "tag": "thread 1"
+    },
+    {
+      "id": "resolver",
+      "type": "backend",
+      "label": "R: Resolve",
+      "sublabel": "enum · fwd/recursor ± DNSSEC",
+      "pos": [
+        790,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "internet",
+      "type": "cloud",
+      "label": "Upstream / roots",
+      "sublabel": "Quad9 · root · TLD",
+      "pos": [
+        1060,
+        300
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "gravity",
+      "type": "database",
+      "label": "gravity.bin",
+      "sublabel": "mmap · 1M hashes ≈ 10 MB",
+      "pos": [
+        290,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "policy",
+      "type": "security",
+      "label": "PolicySnapshot",
+      "sublabel": "ArcSwap · allow/deny/groups",
+      "pos": [
+        540,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "cache",
+      "sublabel": "QueryKey · wire bytes · 4 MB",
+      "pos": [
+        790,
+        110
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "api",
+      "type": "frontend",
+      "label": "HTTP API",
+      "sublabel": "axum :8053 ← CLI",
+      "pos": [
+        290,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "querylog",
+      "type": "messagebus",
+      "label": "query-log",
+      "sublabel": "ring · counters · top-N",
+      "pos": [
+        540,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ]
+    },
+    {
+      "id": "store",
+      "type": "database",
+      "label": "SQLite",
+      "sublabel": "writer thread · WAL",
+      "pos": [
+        790,
+        490
+      ],
+      "size": [
+        150,
+        64
+      ]
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "Raspberry Pi · one fenrir process",
+      "wraps": [
+        "gravity",
+        "policy",
+        "cache",
+        "server",
+        "pipeline",
+        "resolver",
+        "api",
+        "querylog",
+        "store"
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "dns-in",
+      "from": "devices",
+      "to": "server",
+      "label": "DNS :53",
+      "variant": "emphasis"
+    },
+    {
+      "id": "handle",
+      "from": "server",
+      "to": "pipeline",
+      "label": "handle()",
+      "variant": "emphasis"
+    },
+    {
+      "id": "miss",
+      "from": "pipeline",
+      "to": "resolver",
+      "label": "cache miss",
+      "variant": "emphasis"
+    },
+    {
+      "id": "upstream-out",
+      "from": "resolver",
+      "to": "internet",
+      "label": "UDP · DoT · DoH",
+      "variant": "emphasis"
+    },
+    {
+      "id": "decide",
+      "from": "pipeline",
+      "to": "policy",
+      "label": "decide()",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "labelAt": [
+        580,
+        205
+      ]
+    },
+    {
+      "id": "cache-io",
+      "from": "pipeline",
+      "to": "cache",
+      "label": "get / insert",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "mmap",
+      "from": "policy",
+      "to": "gravity",
+      "label": "mmap",
+      "variant": "dashed"
+    },
+    {
+      "id": "events",
+      "from": "pipeline",
+      "to": "querylog",
+      "label": "try_send",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        615,
+        427
+      ]
+    },
+    {
+      "id": "flush",
+      "from": "querylog",
+      "to": "store",
+      "label": "batch / 60 s"
+    },
+    {
+      "id": "stats",
+      "from": "api",
+      "to": "querylog",
+      "label": "stats · log"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "Hot path",
+      "items": [
+        "One current_thread runtime, no locks",
+        "Zero allocations on blocked and cached answers",
+        "Resolver is a daemon enum, no dyn (ADR-005)",
+        "Local subnets only, random IDs and ports"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "Memory < 30 MB",
+      "items": [
+        "gravity.bin ≈ 10 MB, memory-mapped",
+        "Cache capped at 4 MB of wire bytes",
+        "Query ring ≈ 5 MB, bounded"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "Off the hot path",
+      "items": [
+        "SQLite writer thread, one batch per minute",
+        "Gravity compiles on a blocking thread",
+        "ArcSwap publishes new policy, no downtime"
+      ]
+    }
+  ]
+}
