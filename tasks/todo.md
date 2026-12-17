@@ -1286,30 +1286,32 @@ built.
 
 **Estimated scope:** M
 
-### - [ ] M2.11 policy: special domains, blocking switch, reply selection
+### - [x] M2.11 policy: special domains, blocking switch, reply selection
 
 **Description:** Adds step 1 (blocking switched off) and step 3 (special domains), and maps
 every block decision to the reply the client gets, using the blocking-mode table in SPEC §1.2.
 
 **Acceptance criteria:**
-- [ ] Special domains per SPEC §1.2:
+- [x] Special domains per SPEC §1.2:
       - `use-application-dns.net`, A and AAAA only → NXDOMAIN
       - the iCloud Private Relay pair → NXDOMAIN
       - `resolver.arpa` and its subdomains → NODATA, matched at a label boundary
       - each one can be switched off, allow entries override them, and blocking off disables them
-- [ ] Reply selection: special domains force their own reply. Otherwise the mode
+- [x] Reply selection: special domains force their own reply. Otherwise the mode
       (`NULL` / `IP` / `IP-NODATA-AAAA` / `NXDOMAIN` / `NODATA`) decides per qtype. `IP` uses
       the arrival address unless a fixed one is configured. A family mismatch is handled as
       SPEC-policy decides
-- [ ] Tests:
+- [x] Tests:
       - every row of the SPEC §1.2 mode table
       - each special domain, including its qtype rule and `notresolver.arpa`
       - each switch, and allow overriding a special domain
       - with blocking off, everything is forwarded
 
 **Verification:**
-- [ ] `cargo test -p fenrir-policy`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-policy`
+- [x] Gate passes
+
+**Implementation note:** `special.rs` (`SpecialDomain`, `SpecialDomains`), `reply.rs` (`BlockingMode`, `EdeSetting`, `ReplySettings` with `ede_for`, so the pipeline maps the EDE setting in one call). `decide` gains step 1 and step 3; `blocked_answer` applies the mode table. `tests/reply.rs`: 7 tests (5 modes × 5 qtypes, IP over v4/v6 and forced, 11 special-domain rows incl. `notresolver.arpa`, each switch, allow vs special vs deny, blocking off, EDE).
 
 **Dependencies:** M2.10, M2.7 (the answer-kind type)
 
@@ -1318,8 +1320,8 @@ every block decision to the reply the client gets, using the blocking-mode table
 **Estimated scope:** M
 
 ### - [ ] Checkpoint I: Blocked answers + policy
-- [ ] Gate passes. `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is tested
-- [ ] Felix has reviewed → push, CI green
+- [x] Gate passes. `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is tested
+- [ ] Felix has reviewed → push, CI green (not pushed: decision-log #35)
 
 ## Phase J: Pipeline + daemon
 

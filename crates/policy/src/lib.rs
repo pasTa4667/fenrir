@@ -12,7 +12,11 @@
 
 mod build;
 mod regex;
+mod reply;
 mod snapshot;
+mod special;
 
 pub use build::{PolicyBuilder, PolicyError};
+pub use reply::{BlockingMode, EdeSetting, ReplySettings};
 pub use snapshot::{BlockReason, Decision, ForwardReason, PolicySnapshot};
+pub use special::{SpecialDomain, SpecialDomains};

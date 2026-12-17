@@ -5,9 +5,11 @@ use std::net::IpAddr;
 use std::sync::Arc;
 
 use fenrir_blocklist::{AdlistSet, Blocklist};
-use fenrir_dns_wire::NameBuf;
+use fenrir_dns_wire::{BlockedAnswer, NameBuf};
 
 use crate::regex::RegexList;
+use crate::reply::ReplySettings;
+use crate::special::{SpecialDomain, SpecialDomains};
 
 /// What to do with a query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +23,8 @@ pub enum Decision {
 /// Why a query is forwarded (for stats and logs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForwardReason {
+    /// Blocking is switched off.
+    Disabled,
     /// The exact allowlist has the name.
     ExactAllow,
     /// A pattern of the regex allowlist matched; its index in list order.
@@ -34,6 +38,8 @@ pub enum ForwardReason {
 /// Why a query is blocked; also selects the EDE text (SPEC §1.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockReason {
+    /// A special domain (SPEC §1.2) with its fixed reply.
+    Special(SpecialDomain),
     /// The exact denylist has the name.
     ExactDeny,
     /// A subscribed blocklist (gravity) has the name.
@@ -46,6 +52,7 @@ impl BlockReason {
     /// The Extended DNS Error text (RFC 8914 EXTRA-TEXT) Pi-hole uses for this reason.
     pub fn ede_text(self) -> &'static str {
         match self {
+            Self::Special(_) => "special",
             Self::ExactDeny => "denylist",
             Self::Gravity => "gravity",
             Self::RegexDeny(_) => "regex",
@@ -56,6 +63,7 @@ impl BlockReason {
 /// Every rule needed to decide a query, frozen. Cheap to share (`Arc`), never mutated.
 #[derive(Debug)]
 pub struct PolicySnapshot {
+    pub(crate) enabled: bool,
     pub(crate) exact_allow: HashSet<Box<str>>,
     pub(crate) exact_deny: HashSet<Box<str>>,
     pub(crate) regex_allow: RegexList,
@@ -66,18 +74,26 @@ pub struct PolicySnapshot {
     pub(crate) block_mask: AdlistSet,
     /// Adlists of type allow ("antigravity", A4 option c).
     pub(crate) allow_mask: AdlistSet,
+    pub(crate) special: SpecialDomains,
+    pub(crate) reply: ReplySettings,
 }
 
 impl PolicySnapshot {
-    /// Decides `qname` (SPEC-policy §2; the first matching step wins). `client` and `qtype`
-    /// are unused until later steps need them. Never allocates.
-    pub fn decide(&self, _client: IpAddr, qname: &NameBuf, _qtype: u16) -> Decision {
+    /// Decides `qname` (SPEC-policy §2; the first matching step wins). `client` is unused
+    /// until M4's groups. Never allocates.
+    pub fn decide(&self, _client: IpAddr, qname: &NameBuf, qtype: u16) -> Decision {
+        if !self.enabled {
+            return Decision::Forward(ForwardReason::Disabled);
+        }
         let name = qname.as_str();
         if self.exact_allow.contains(name) {
             return Decision::Forward(ForwardReason::ExactAllow);
         }
         if let Some(i) = self.regex_allow.first_match(name) {
             return Decision::Forward(ForwardReason::RegexAllow(i));
+        }
+        if let Some(special) = self.special.matching(name, qtype) {
+            return Decision::Block(BlockReason::Special(special));
         }
         if self.exact_deny.contains(name) {
             return Decision::Block(BlockReason::ExactDeny);
@@ -94,5 +110,17 @@ impl PolicySnapshot {
             return Decision::Block(BlockReason::RegexDeny(i));
         }
         Decision::Forward(ForwardReason::NotListed)
+    }
+
+    /// The reply to a query blocked for `reason` (SPEC-policy §4): a special domain's fixed
+    /// reply, or the blocking mode's answer for `qtype`. `local` is the address the query
+    /// arrived on (`Request.local`), used by the IP modes. Never allocates.
+    pub fn blocked_answer(&self, reason: BlockReason, qtype: u16, local: IpAddr) -> BlockedAnswer {
+        self.reply.answer(reason, qtype, local)
+    }
+
+    /// The reply settings (TTL, EDE) the blocked-reply writer needs.
+    pub fn reply(&self) -> &ReplySettings {
+        &self.reply
     }
 }

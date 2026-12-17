@@ -8,7 +8,9 @@ use fenrir_blocklist::{AdlistSet, Blocklist};
 use fenrir_dns_wire::{NameBuf, TextNameError};
 
 use crate::regex::{MAX_PATTERNS, RegexList, check};
+use crate::reply::ReplySettings;
 use crate::snapshot::PolicySnapshot;
+use crate::special::SpecialDomains;
 
 /// An entry the builder can't accept. Each variant names the offending entry.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -57,20 +59,57 @@ pub enum PolicyError {
     },
 }
 
-/// Collects rules, then builds a snapshot. Starts with no lists and no gravity.
-#[derive(Debug, Default)]
+/// Collects rules, then builds a snapshot. Starts enabled, with no lists, no gravity, every
+/// special domain on and Pi-hole's reply defaults.
+#[derive(Debug)]
 pub struct PolicyBuilder {
+    enabled: bool,
     exact_allow: HashSet<Box<str>>,
     exact_deny: HashSet<Box<str>>,
     regex_allow: Vec<String>,
     regex_deny: Vec<String>,
     gravity: Option<(Arc<Blocklist>, AdlistSet, AdlistSet)>,
+    special: SpecialDomains,
+    reply: ReplySettings,
+}
+
+impl Default for PolicyBuilder {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            exact_allow: HashSet::new(),
+            exact_deny: HashSet::new(),
+            regex_allow: Vec::new(),
+            regex_deny: Vec::new(),
+            gravity: None,
+            special: SpecialDomains::default(),
+            reply: ReplySettings::default(),
+        }
+    }
 }
 
 impl PolicyBuilder {
     /// An empty builder.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Switches blocking on or off. Off forwards everything, special domains included.
+    pub fn enabled(&mut self, on: bool) -> &mut Self {
+        self.enabled = on;
+        self
+    }
+
+    /// Sets which special domains are active.
+    pub fn special(&mut self, special: SpecialDomains) -> &mut Self {
+        self.special = special;
+        self
+    }
+
+    /// Sets the blocking mode and the reply details.
+    pub fn reply(&mut self, reply: ReplySettings) -> &mut Self {
+        self.reply = reply;
+        self
     }
 
     /// Adds a name to the exact allowlist (normalized: lowercase, no trailing dot).
@@ -123,6 +162,7 @@ impl PolicyBuilder {
             )
         });
         Ok(PolicySnapshot {
+            enabled: self.enabled,
             exact_allow: self.exact_allow.clone(),
             exact_deny: self.exact_deny.clone(),
             regex_allow: RegexList::compile("allow", &self.regex_allow)?,
@@ -130,6 +170,8 @@ impl PolicyBuilder {
             gravity,
             block_mask,
             allow_mask,
+            special: self.special,
+            reply: self.reply,
         })
     }
 }
