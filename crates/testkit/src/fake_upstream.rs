@@ -1,8 +1,9 @@
-//! A scriptable upstream DNS server on loopback (SPEC-upstream §9).
+//! A scriptable upstream DNS server on loopback, UDP and TCP on one port (SPEC-upstream §9).
 //!
 //! It records every query it receives and answers by script, chosen per qname. Bad replies
 //! (wrong ID, wrong question, wrong port, oversize) are always followed by the correct one,
-//! so a test can check that the transport ignored the bad one and kept waiting.
+//! so a test can check that the transport ignored the bad one and kept waiting. Over TCP the
+//! same replies go out on the connection, each with its 2-byte length prefix.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,9 +12,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use hickory_proto::op::{Edns, Message, Query, ResponseCode};
-use hickory_proto::rr::rdata::A;
+use hickory_proto::rr::rdata::{A, TXT};
 use hickory_proto::rr::{Name, RData, Record, RecordType};
-use tokio::net::UdpSocket;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
 
 /// How the fake answers a query (SPEC-upstream §9).
@@ -35,17 +37,23 @@ pub enum Script {
     Oversize,
     /// A response with this RCODE (4 bits) and no answers.
     Rcode(u8),
-    /// UDP: TC=1 with no answers.
+    /// UDP: TC=1 with no answers. TCP: `Answer` plus a ~2,000-byte TXT record.
     Truncate,
+    /// TCP: close the connection without answering. UDP: like `Silent`.
+    Close,
+    /// TCP: send a 4-byte frame. UDP: like `Silent`.
+    ShortFrame,
 }
 
 /// One query as the fake received it.
 #[derive(Clone, Debug)]
 pub struct Received {
-    /// The datagram, verbatim.
+    /// The message, verbatim (without the TCP length prefix).
     pub bytes: Vec<u8>,
     /// Where it came from.
     pub from: SocketAddr,
+    /// It came over TCP.
+    pub tcp: bool,
 }
 
 #[derive(Default)]
@@ -62,23 +70,26 @@ impl State {
     }
 }
 
-/// A fake upstream serving UDP on `127.0.0.1`. Stops when dropped.
+/// A fake upstream serving UDP and TCP on one `127.0.0.1` port. Stops when dropped.
 pub struct FakeUpstream {
     addr: SocketAddr,
     state: Rc<State>,
-    task: JoinHandle<()>,
+    tasks: [JoinHandle<()>; 2],
 }
 
 impl FakeUpstream {
-    /// Binds `127.0.0.1:0` and serves in a local task. Call it inside a `LocalRuntime`
-    /// (`#[tokio::test(flavor = "local")]`).
+    /// Binds `127.0.0.1:0` (UDP, then TCP on the same port) and serves in local tasks. Call
+    /// it inside a `LocalRuntime` (`#[tokio::test(flavor = "local")]`).
     pub async fn start() -> Self {
-        let socket = Rc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let (socket, tcp) = bind_pair().await;
         let other = Rc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
         let addr = socket.local_addr().unwrap();
         let state = Rc::new(State::default());
-        let task = tokio::task::spawn_local(serve_udp(socket, other, Rc::clone(&state)));
-        Self { addr, state, task }
+        let tasks = [
+            tokio::task::spawn_local(serve_udp(Rc::new(socket), other, Rc::clone(&state))),
+            tokio::task::spawn_local(serve_tcp(tcp, Rc::clone(&state))),
+        ];
+        Self { addr, state, tasks }
     }
 
     /// The address to send queries to.
@@ -118,8 +129,71 @@ impl FakeUpstream {
 
 impl Drop for FakeUpstream {
     fn drop(&mut self) {
-        self.task.abort();
+        for task in &self.tasks {
+            task.abort();
+        }
     }
+}
+
+/// A UDP socket and a TCP listener on the same free loopback port.
+async fn bind_pair() -> (UdpSocket, TcpListener) {
+    for _ in 0..100 {
+        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        if let Ok(tcp) = TcpListener::bind(udp.local_addr().unwrap()).await {
+            return (udp, tcp);
+        }
+    }
+    panic!("FakeUpstream: no port free for both UDP and TCP");
+}
+
+async fn serve_tcp(listener: TcpListener, state: Rc<State>) {
+    while let Ok((stream, from)) = listener.accept().await {
+        tokio::task::spawn_local(serve_connection(stream, from, Rc::clone(&state)));
+    }
+}
+
+async fn serve_connection(mut stream: TcpStream, from: SocketAddr, state: Rc<State>) {
+    loop {
+        let mut len = [0; 2];
+        if stream.read_exact(&mut len).await.is_err() {
+            return;
+        }
+        let mut bytes = vec![0; usize::from(u16::from_be_bytes(len))];
+        if stream.read_exact(&mut bytes).await.is_err() {
+            return;
+        }
+        let Ok(query) = Message::from_vec(&bytes) else {
+            return;
+        };
+        state.received.borrow_mut().push(Received {
+            bytes,
+            from,
+            tcp: true,
+        });
+        let script = state.script_for(&query);
+        match script {
+            Script::Silent => std::future::pending().await,
+            Script::Close => return,
+            Script::ShortFrame => {
+                let _ = stream.write_all(&[0, 4, 1, 2, 3, 4]).await;
+                continue;
+            }
+            Script::Truncate => {
+                let _ = write_frame(&mut stream, &big_answer(&query).to_vec().unwrap()).await;
+                continue;
+            }
+            _ => {}
+        }
+        for reply in replies(script, &query).await {
+            let _ = write_frame(&mut stream, &reply.bytes).await;
+        }
+    }
+}
+
+async fn write_frame(stream: &mut TcpStream, message: &[u8]) -> std::io::Result<()> {
+    let mut frame = u16::try_from(message.len()).unwrap().to_be_bytes().to_vec();
+    frame.extend_from_slice(message);
+    stream.write_all(&frame).await
 }
 
 async fn serve_udp(socket: Rc<UdpSocket>, other: Rc<UdpSocket>, state: Rc<State>) {
@@ -132,7 +206,11 @@ async fn serve_udp(socket: Rc<UdpSocket>, other: Rc<UdpSocket>, state: Rc<State>
         let Ok(query) = Message::from_vec(&bytes) else {
             continue;
         };
-        state.received.borrow_mut().push(Received { bytes, from });
+        state.received.borrow_mut().push(Received {
+            bytes,
+            from,
+            tcp: false,
+        });
         let script = state.script_for(&query);
         let (socket, other) = (Rc::clone(&socket), Rc::clone(&other));
         // A task per query, so a `Delay` doesn't hold up other queries.
@@ -167,7 +245,7 @@ async fn replies(script: Script, query: &Message) -> Vec<Reply> {
             tokio::time::sleep(d).await;
             vec![correct]
         }
-        Script::Silent => Vec::new(),
+        Script::Silent | Script::Close | Script::ShortFrame => Vec::new(),
         Script::WrongId => {
             let mut m = spoofed(query);
             m.metadata.id = m.metadata.id.wrapping_add(1);
@@ -234,6 +312,16 @@ fn answer_with(query: &Message, a: A) -> Message {
     let mut m = response(query);
     if let Some(q) = query.queries.first() {
         m.add_answer(Record::from_rdata(q.name().clone(), 300, RData::A(a)));
+    }
+    m
+}
+
+/// `Answer` plus a TXT record of 8 × 255 bytes: too big for UDP, so only sent over TCP.
+fn big_answer(query: &Message) -> Message {
+    let mut m = answer(query);
+    if let Some(q) = query.queries.first() {
+        let txt = TXT::try_new((0..8).map(|_| vec![b'x'; 255])).unwrap();
+        m.add_answer(Record::from_rdata(q.name().clone(), 300, RData::TXT(txt)));
     }
     m
 }

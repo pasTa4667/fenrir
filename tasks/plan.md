@@ -80,7 +80,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.16 dns-server: UDP payload size + truncation (TC)
 - [x] M1.17 EDNS end to end: forwarder sends OPT, reply OPT handling
 - [x] M1.18 dns-server: TCP listener (RFC 7766)
-- [ ] M1.19 upstream: TCP transport + TC → TCP fallback
+- [x] M1.19 upstream: TCP transport + TC → TCP fallback
 
 **Checkpoint D (M1 demo):** `dig` and `dig +tcp` both answered, and large answers work → push.
 

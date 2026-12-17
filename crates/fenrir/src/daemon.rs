@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use anyhow::Context;
 use fenrir_dns_server::{Server, ServerOptions, TcpListener, UdpListener};
 use fenrir_dns_wire::QueryKey;
-use fenrir_upstream::{Forwarder, ForwarderOptions, Transport, UdpTransport, UpstreamError};
+use fenrir_upstream::{Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError};
 use tokio::runtime::{Builder, LocalOptions};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinSet;
@@ -19,8 +19,8 @@ use crate::{Config, ForwardHandler};
 /// DoH join it at M7.
 #[derive(Debug)]
 pub enum UpstreamTransport {
-    /// Plain DNS over UDP.
-    Udp(UdpTransport),
+    /// Plain DNS on port 53: UDP, then TCP when the reply is truncated.
+    Do53(Do53Transport),
 }
 
 impl Transport for UpstreamTransport {
@@ -32,7 +32,7 @@ impl Transport for UpstreamTransport {
         resp: &mut Vec<u8>,
     ) -> Result<(), UpstreamError> {
         match self {
-            Self::Udp(t) => t.exchange(query, key, deadline, resp).await,
+            Self::Do53(t) => t.exchange(query, key, deadline, resp).await,
         }
     }
 }
@@ -54,7 +54,7 @@ impl Daemon {
         let upstreams = up
             .servers
             .iter()
-            .map(|a| UpstreamTransport::Udp(UdpTransport::new(a.0)))
+            .map(|a| UpstreamTransport::Do53(Do53Transport::new(a.0)))
             .collect();
         let forwarder = Forwarder::new(
             upstreams,

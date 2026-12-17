@@ -20,10 +20,12 @@
 
 mod forwarder;
 mod resolve;
+mod tcp;
 mod transport;
 mod udp;
 
 pub use forwarder::{Forwarder, ForwarderOptions};
 pub use resolve::{Resolve, ResolveError, ResolveMeta, RouteId};
+pub use tcp::{Do53Transport, TcpTransport};
 pub use transport::{Transport, UpstreamError};
 pub use udp::UdpTransport;

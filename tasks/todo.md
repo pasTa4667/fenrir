@@ -636,25 +636,34 @@ address at the UDP port, `server.tcp_connections` / `tcp_idle_timeout_ms`, e2e
 
 **Estimated scope:** M
 
-### - [ ] M1.19 upstream: TCP transport + TC → TCP fallback
+### - [x] M1.19 upstream: TCP transport + TC → TCP fallback
 
 **Description:** When an upstream's UDP answer comes back truncated (TC=1), the forwarder
 asks the same upstream again over TCP.
 
 **Acceptance criteria:**
-- [ ] `TcpTransport`: connect timeout, framing, ID + question match, response read bounded by
+- [x] `TcpTransport`: connect timeout, framing, ID + question match, response read bounded by
       the deadline and 65535 bytes
-- [ ] `Forwarder` retries over TCP when the UDP reply has TC=1
-- [ ] `FakeUpstream` gains a TCP mode and an "always truncate over UDP" script
-- [ ] Tests:
+- [x] `Forwarder` retries over TCP when the UDP reply has TC=1 (in `Do53Transport`, per SPEC-upstream §7)
+- [x] `FakeUpstream` gains a TCP mode and an "always truncate over UDP" script
+- [x] Tests:
       - a TC reply over UDP → the TCP answer is returned
       - TCP timeout → error
       - end to end: a large answer reaches a `dig +tcp` style client
 
 **Verification:**
-- [ ] `cargo test -p fenrir-upstream --test tcp`
-- [ ] `cargo test -p fenrir`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-upstream --test tcp`
+- [x] `cargo test -p fenrir`
+- [x] Gate passes
+
+**Implementation note:** `TcpTransport` (one connection per exchange, prefix + query in one
+write, frame < 12 or mismatch → `Malformed`, EOF → `Io(UnexpectedEof)`, everything under the
+deadline) and `Do53Transport` (UDP, then TCP on TC=1 with the remaining deadline, new ID).
+The daemon's `UpstreamTransport` is now `Do53`. FakeUpstream serves TCP on its UDP port and
+records `tcp`; new scripts `Close`, `ShortFrame`; `Truncate` over TCP adds an 8 × 255-byte TXT.
+6 tests in `tests/tcp.rs` + an e2e test (UDP client gets TC, TCP client gets the full TXT,
+upstream sees UDP→TCP twice). Manual (Checkpoint D): `dig`, `dig +tcp … AAAA` and
+`dig +bufsize=512 google.com TXT` ("Truncated, retrying in TCP mode", 14 answers, 1,029 B).
 
 **Dependencies:** M1.11, M1.12
 
@@ -664,10 +673,10 @@ asks the same upstream again over TCP.
 **Estimated scope:** M
 
 ### - [ ] Checkpoint D: M1 demo
-- [ ] Gate passes
-- [ ] `dig @127.0.0.1 -p 1053 example.com` and `dig @127.0.0.1 -p 1053 +tcp example.com AAAA` are both answered
-- [ ] A large answer works: `dig @127.0.0.1 -p 1053 +bufsize=512 google.com TXT` → TC → TCP
-- [ ] Felix has reviewed → push, CI green
+- [x] Gate passes
+- [x] `dig @127.0.0.1 -p 1053 example.com` and `dig @127.0.0.1 -p 1053 +tcp example.com AAAA` are both answered
+- [x] A large answer works: `dig @127.0.0.1 -p 1053 +bufsize=512 google.com TXT` → TC → TCP
+- [ ] Felix has reviewed → push, CI green (not pushed: left for Felix, decision log #2)
 
 ## Phase E: Hardening (rest of M1 scope)
 
