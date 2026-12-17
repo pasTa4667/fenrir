@@ -303,7 +303,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 - [x] M2.2 ADR-002 + `SPEC-blocklist.md`
 - [x] M2.3 blocklist: builder + atomic writer
 - [x] M2.4 blocklist: mmap reader + lookup ⚠ (the only `unsafe`)
-- [ ] M2.5 blocklist: property tests + lookup bench
+- [x] M2.5 blocklist: property tests + lookup bench
 
 **Checkpoint H:** a 1M-entry `gravity.bin` builds, opens and answers correctly → push.
 

@@ -1091,23 +1091,25 @@ This task holds the project's only `unsafe` (SPEC §8): mapping the file.
 
 **Estimated scope:** M
 
-### - [ ] M2.5 blocklist: property tests + lookup bench
+### - [x] M2.5 blocklist: property tests + lookup bench
 
 **Description:** Shows that the builder and the reader agree with a simple model for any input,
 and measures lookup speed at 1M entries.
 
 **Acceptance criteria:**
-- [ ] proptest: random (name, kind, adlist) entries → build → open. For random query names,
+- [x] proptest: random (name, kind, adlist) entries → build → open. For random query names,
       `lookup` equals a `HashMap` model of the exact and suffix rules. No false negatives
-- [ ] proptest: `from_bytes` never panics on arbitrary bytes, or on valid files with random
+- [x] proptest: `from_bytes` never panics on arbitrary bytes, or on valid files with random
       byte flips
-- [ ] criterion `benches/lookup.rs` with 1M synthetic entries: an exact hit, a miss, and a miss
+- [x] criterion `benches/lookup.rs` with 1M synthetic entries: an exact hit, a miss, and a miss
       that walks 5 suffixes. The file size is reported (expected ≈ 10 MB)
 
 **Verification:**
-- [ ] `cargo test -p fenrir-blocklist`
-- [ ] `cargo bench -p fenrir-blocklist`. Numbers go in the task note for M2.15
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-blocklist`
+- [x] `cargo bench -p fenrir-blocklist`. Numbers go in the task note for M2.15
+- [x] Gate passes
+
+**Implementation note:** `tests/model.rs`: 3 proptests (lookups = HashMap model over a 5-label alphabet so suffixes overlap; arbitrary bytes; valid files with up to 8 random byte flips). `benches/lookup.rs`, 1M entries in 50 adlists on the Mac (M-series, not reference hardware): exact hit 23.5 ns, miss 22.5 ns (exact-only file); exact hit 92.9 ns and 5-suffix miss 133.7 ns when the file has suffix entries; file 10,000,472 B (9.5 MiB); build 128 ms. For M2.15.
 
 **Dependencies:** M2.4
 

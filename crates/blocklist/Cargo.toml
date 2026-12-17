@@ -12,5 +12,13 @@ memmap2.workspace = true
 thiserror.workspace = true
 xxhash-rust.workspace = true
 
+[dev-dependencies]
+criterion.workspace = true
+proptest.workspace = true
+
+[[bench]]
+name = "lookup"
+harness = false
+
 [lints]
 workspace = true
