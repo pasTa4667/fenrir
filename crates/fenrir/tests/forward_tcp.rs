@@ -7,10 +7,12 @@
     reason = "test-only crate: a panic is a failed test, as clippy.toml allows in #[test] fns"
 )]
 
+mod common;
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use fenrir::{Config, Daemon};
+use fenrir::Config;
 use fenrir_testkit::{FakeUpstream, QueryBuilder, Script};
 use hickory_proto::op::Message;
 use hickory_proto::rr::rdata::A;
@@ -25,7 +27,7 @@ async fn start(upstream: SocketAddr) -> SocketAddr {
         "[server]\nlisten = [\"127.0.0.1:0\"]\n[upstream]\nservers = [\"{upstream}\"]"
     ))
     .unwrap();
-    let daemon = Daemon::bind(&config).unwrap();
+    let daemon = common::bind(&config).unwrap();
     let addr = daemon.tcp_addrs()[0];
     assert_eq!(daemon.udp_addrs()[0], addr, "UDP and TCP share the port");
     tokio::task::spawn_local(daemon.run());

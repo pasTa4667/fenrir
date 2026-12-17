@@ -1393,28 +1393,28 @@ goes to the resolver as before.
 **Estimated scope:** M. If it grows past ~300 lines, split it: first move `ForwardHandler` into
 the pipeline unchanged, then add the policy step.
 
-### - [ ] M2.14 daemon: list files → `gravity.bin` → snapshot (M2 demo)
+### - [x] M2.14 daemon: list files → `gravity.bin` → snapshot (M2 demo)
 
 **Description:** The daemon reads the M2 config, compiles the configured list files into
 `gravity.bin`, maps the file, builds the policy snapshot and serves through the pipeline. This
 completes the M2 demo.
 
 **Acceptance criteria:**
-- [ ] Config keys per the SPEC-daemon amendment, with `deny_unknown_fields`. Each new error
+- [x] Config keys per the SPEC-daemon amendment, with `deny_unknown_fields`. Each new error
       has a test
-- [ ] List-file reader (the M2 stand-in for M4's gravity, Q7):
+- [x] List-file reader (the M2 stand-in for M4's gravity, Q7):
       - one entry per line
       - `#` comments and blank lines are skipped
       - a plain domain or `||d^` (`@@||d^` in allow files)
       - names are normalized with the dns-wire rules
       - invalid lines are counted, with one summary log line per file, and aren't fatal
-- [ ] Startup:
+- [x] Startup:
       - compile to `<data_dir>/gravity.bin` with the atomic writer
       - open it with the mmap reader, build the snapshot, publish it through `ArcSwap`
       - no list files → an empty blocklist
       - one log line with the entry count, adlist count and build time
-- [ ] `deploy/fenrir.dev.toml` gains blocking settings, plus an example list `deploy/lists/dev-block.txt`
-- [ ] End-to-end tests (real daemon, loopback):
+- [x] `deploy/fenrir.dev.toml` gains blocking settings, plus an example list `deploy/lists/dev-block.txt`
+- [x] End-to-end tests (real daemon, loopback):
       - a listed domain → `0.0.0.0` (A) and `::` (AAAA), with EDE text `gravity`
       - `||d^` blocks a subdomain, and an allow-file entry beats it
       - exact deny and regex deny from the config work
@@ -1423,9 +1423,11 @@ completes the M2 demo.
       - a blocked answer over TCP
 
 **Verification:**
-- [ ] `cargo test -p fenrir`
-- [ ] Gate passes
-- [ ] Manual: `dig @127.0.0.1 -p 1053 <listed domain>` → `0.0.0.0` and `EDE: 15 (Blocked): (gravity)`
+- [x] `cargo test -p fenrir`
+- [x] Gate passes
+- [x] Manual: `dig @127.0.0.1 -p 1053 <listed domain>` → `0.0.0.0` and `EDE: 15 (Blocked): (gravity)`
+
+**Implementation note:** Two commits: config (`[storage]`, `[blocking]`, path resolution in `Config::load`), then `lists.rs` (parser), `blocking.rs` (`build_policy`: lists → `gravity.bin` → mmap → snapshot, run by `serve` before the runtime starts) and the wiring. `Daemon::bind(&config, policy)` now takes the policy, so the M1 end-to-end tests go through a shared `tests/common::bind` (temp data dir); their assertions are unchanged. `tests/blocking.rs`: 8 tests. Manual run with `deploy/fenrir.dev.toml`: `doubleclick.net` → `0.0.0.0`, AA, TTL 2, EDE bytes `00 0f` + `gravity` (macOS's dig 9.10.6 prints EDE raw as `OPT=15`, decision-log #52); `ad.doubleclick.net AAAA` → `::`; `denied.example.com` over TCP → `0.0.0.0`; `use-application-dns.net` → NXDOMAIN; `example.com` forwarded. Startup log: `gravity loaded entries=5 adlists=1 invalid=0 gravity_bytes=136 build_ms=20`.
 
 **Dependencies:** M2.3, M2.4, M2.13
 

@@ -11,6 +11,7 @@ repository.workspace = true
 anyhow.workspace = true
 arc-swap.workspace = true
 clap.workspace = true
+fenrir-blocklist.workspace = true
 fenrir-dns-server.workspace = true
 fenrir-dns-wire.workspace = true
 fenrir-pipeline.workspace = true

@@ -11,7 +11,7 @@ use fenrir_dns_server::{
 };
 use fenrir_dns_wire::QueryKey;
 use fenrir_pipeline::{NoopSink, Pipeline};
-use fenrir_policy::PolicyBuilder;
+use fenrir_policy::PolicySnapshot;
 use fenrir_upstream::{
     Coalescing, Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError,
 };
@@ -57,9 +57,11 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Builds the forwarder and the pipeline (with a default policy until M2.14) and binds
+    /// Builds the forwarder and the pipeline over `policy` (from [`build_policy`]) and binds
     /// every listener. Call it inside the runtime.
-    pub fn bind(config: &Config) -> anyhow::Result<Self> {
+    ///
+    /// [`build_policy`]: crate::build_policy
+    pub fn bind(config: &Config, policy: Arc<ArcSwap<PolicySnapshot>>) -> anyhow::Result<Self> {
         let up = &config.upstream;
         let upstreams = up
             .servers
@@ -82,7 +84,6 @@ impl Daemon {
             ..ServerOptions::default()
         };
         let resolver = Coalescing::new(forwarder);
-        let policy = Arc::new(ArcSwap::from_pointee(PolicyBuilder::new().build()?));
         let handler = Pipeline::new(resolver, policy, NoopSink, config.server.max_udp_payload);
         let extra = config.server.extra_networks.iter().map(|n| n.0).collect();
         let acl = ClientAcl::new(extra, Box::new(SystemInterfaces))
@@ -128,14 +129,16 @@ impl Daemon {
     }
 }
 
-/// Runs the daemon until SIGINT or SIGTERM.
+/// Compiles the lists, then runs the daemon until SIGINT or SIGTERM.
 pub fn serve(config: Config) -> anyhow::Result<()> {
+    // File I/O: before the runtime exists (SPEC-daemon §10.3).
+    let policy = crate::build_policy(&config)?;
     let runtime = Builder::new_current_thread()
         .enable_all()
         .build_local(LocalOptions::default())
         .context("starting the runtime")?;
     runtime.block_on(async {
-        let daemon = Daemon::bind(&config)?;
+        let daemon = Daemon::bind(&config, policy)?;
         let servers: Vec<_> = config.upstream.servers.iter().map(|a| a.0).collect();
         info!(?servers, "forwarding");
         let mut terminate = signal(SignalKind::terminate()).context("installing SIGTERM")?;

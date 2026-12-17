@@ -7,8 +7,11 @@
 //! the blocking decision live in `fenrir-dns-wire`, `fenrir-dns-server`, `fenrir-upstream`,
 //! `fenrir-policy` and `fenrir-pipeline`.
 
+mod blocking;
 pub mod config;
 mod daemon;
+mod lists;
 
+pub use blocking::build_policy;
 pub use config::Config;
 pub use daemon::{Daemon, Resolver, UpstreamTransport, serve};

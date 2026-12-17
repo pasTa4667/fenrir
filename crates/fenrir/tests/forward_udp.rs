@@ -7,10 +7,12 @@
     reason = "test-only crate: a panic is a failed test, as clippy.toml allows in #[test] fns"
 )]
 
+mod common;
+
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use fenrir::{Config, Daemon};
+use fenrir::Config;
 use fenrir_testkit::{FakeUpstream, QueryBuilder, Script};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RData;
@@ -32,7 +34,7 @@ async fn start(upstream: SocketAddr) -> UdpSocket {
         "#
     ))
     .unwrap();
-    let daemon = Daemon::bind(&config).unwrap();
+    let daemon = common::bind(&config).unwrap();
     let addr = daemon.udp_addrs()[0];
     tokio::task::spawn_local(daemon.run());
     let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -116,7 +118,7 @@ async fn bind_error_names_the_address() {
     let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = taken.local_addr().unwrap();
     let config = Config::from_toml(&format!("[server]\nlisten = [\"{addr}\"]")).unwrap();
-    let e = Daemon::bind(&config).err().expect("bind must fail");
+    let e = common::bind(&config).err().expect("bind must fail");
     assert!(format!("{e:#}").contains(&addr.to_string()), "{e:#}");
 }
 

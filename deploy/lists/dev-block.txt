@@ -1,0 +1,11 @@
+# Development blocklist (SPEC-daemon §10.2): one entry per line.
+#   example.com      blocks exactly that name
+#   ||example.com^   blocks the name and every subdomain
+#
+# Try: dig @127.0.0.1 -p 1053 doubleclick.net
+#      dig @127.0.0.1 -p 1053 ad.doubleclick.net
+doubleclick.net
+||doubleclick.net^
+||googlesyndication.com^
+||adnxs.com^
+ads.example.com
