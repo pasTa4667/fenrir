@@ -1,8 +1,8 @@
 //! The TOML config file (SPEC-daemon §3). Every key is optional; defaults come from the
 //! module specs. Unknown keys are errors, so a typo never silently falls back to a default.
 
-use std::net::{IpAddr, SocketAddr};
-use std::path::Path;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -20,7 +20,159 @@ pub struct Config {
     pub upstream: UpstreamConfig,
     /// `[log]`.
     pub log: LogConfig,
+    /// `[storage]`: where Fenrir keeps its files.
+    pub storage: StorageConfig,
+    /// `[blocking]`: lists, blocking mode, special domains (SPEC-daemon §10).
+    pub blocking: BlockingConfig,
 }
+
+/// `[storage]`.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct StorageConfig {
+    /// Holds `gravity.bin`; created at startup if missing.
+    pub data_dir: PathBuf,
+}
+
+impl Default for StorageConfig {
+    fn default() -> Self {
+        Self {
+            data_dir: PathBuf::from("/var/lib/fenrir"),
+        }
+    }
+}
+
+/// `[blocking]` (SPEC §1.2, SPEC-policy).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct BlockingConfig {
+    /// Off forwards everything, special domains included.
+    pub enabled: bool,
+    /// How blocked queries are answered.
+    pub mode: BlockingModeConfig,
+    /// IP modes: answer A with this instead of the arrival address.
+    pub force4: Option<Ipv4Addr>,
+    /// IP modes: answer AAAA with this instead of the arrival address.
+    pub force6: Option<Ipv6Addr>,
+    /// TTL of blocked address records, in seconds.
+    pub ttl: u32,
+    /// Extended DNS Error in blocked replies.
+    pub ede: EdeConfig,
+    /// Exact allowlist.
+    pub allow: Vec<String>,
+    /// Exact denylist.
+    pub deny: Vec<String>,
+    /// Regex allowlist.
+    pub allow_regex: Vec<String>,
+    /// Regex denylist.
+    pub deny_regex: Vec<String>,
+    /// `[blocking.special]`.
+    pub special: SpecialConfig,
+    /// `[[blocking.adlists]]`: list files; their order gives the adlist ids.
+    pub adlists: Vec<AdlistConfig>,
+}
+
+impl Default for BlockingConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            mode: BlockingModeConfig::Null,
+            force4: None,
+            force6: None,
+            ttl: 2,
+            ede: EdeConfig::Text,
+            allow: Vec::new(),
+            deny: Vec::new(),
+            allow_regex: Vec::new(),
+            deny_regex: Vec::new(),
+            special: SpecialConfig::default(),
+            adlists: Vec::new(),
+        }
+    }
+}
+
+/// `blocking.mode`, spelled as in Pi-hole.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+pub enum BlockingModeConfig {
+    /// `0.0.0.0` / `::`.
+    #[default]
+    #[serde(rename = "NULL")]
+    Null,
+    /// The arrival address (or `force4`/`force6`).
+    #[serde(rename = "IP")]
+    Ip,
+    /// Like `IP` for A, NODATA for the rest.
+    #[serde(rename = "IP-NODATA-AAAA")]
+    IpNodataAaaa,
+    /// NXDOMAIN.
+    #[serde(rename = "NXDOMAIN")]
+    NxDomain,
+    /// NODATA.
+    #[serde(rename = "NODATA")]
+    NoData,
+}
+
+/// `blocking.ede`.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum EdeConfig {
+    /// No Extended DNS Error.
+    None,
+    /// Code 15 only.
+    Code,
+    /// Code 15 and the list's name.
+    #[default]
+    Text,
+}
+
+/// `[blocking.special]`: each special domain's switch.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct SpecialConfig {
+    /// `use-application-dns.net`.
+    pub mozilla_canary: bool,
+    /// `mask.icloud.com`, `mask-h2.icloud.com`.
+    pub icloud_private_relay: bool,
+    /// `resolver.arpa` and below.
+    pub designated_resolver: bool,
+}
+
+impl Default for SpecialConfig {
+    fn default() -> Self {
+        Self {
+            mozilla_canary: true,
+            icloud_private_relay: true,
+            designated_resolver: true,
+        }
+    }
+}
+
+/// One `[[blocking.adlists]]` entry: a list file.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AdlistConfig {
+    /// The file; relative paths are relative to the config file.
+    pub path: PathBuf,
+    /// Block or allow ("antigravity").
+    #[serde(default)]
+    pub kind: AdlistKind,
+}
+
+/// What an adlist's entries do.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AdlistKind {
+    /// Its names are blocked.
+    #[default]
+    Block,
+    /// Its names are allowed, beating block adlists and regex deny.
+    Allow,
+}
+
+/// Most adlists: one bit each in the blocklist's adlist sets (SPEC-blocklist §7).
+const MAX_ADLISTS: usize = 1024;
+/// Longest blocked-reply TTL: one day.
+const MAX_BLOCK_TTL: u32 = 86_400;
 
 /// `[server]` (SPEC-dns-server §9).
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -160,11 +312,25 @@ impl TryFrom<String> for UpstreamAddr {
 }
 
 impl Config {
-    /// Reads and validates the config file at `path`.
+    /// Reads and validates the config file at `path`. Relative paths in it (data directory,
+    /// list files) are resolved against the file's directory.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let text = std::fs::read_to_string(path)
             .with_context(|| format!("reading config {}", path.display()))?;
-        Self::from_toml(&text).with_context(|| format!("in config {}", path.display()))
+        let mut config =
+            Self::from_toml(&text).with_context(|| format!("in config {}", path.display()))?;
+        if let Some(dir) = path.parent() {
+            config.resolve_paths(dir);
+        }
+        Ok(config)
+    }
+
+    /// Makes relative paths relative to `dir` (`join` keeps absolute ones as they are).
+    fn resolve_paths(&mut self, dir: &Path) {
+        self.storage.data_dir = dir.join(&self.storage.data_dir);
+        for list in &mut self.blocking.adlists {
+            list.path = dir.join(&list.path);
+        }
     }
 
     /// Parses and validates config text.
@@ -207,6 +373,16 @@ impl Config {
         ensure!(
             u.max_outstanding >= 1,
             "upstream.max_outstanding must be at least 1"
+        );
+        let b = &self.blocking;
+        ensure!(
+            b.ttl <= MAX_BLOCK_TTL,
+            "blocking.ttl must be at most {MAX_BLOCK_TTL} s"
+        );
+        ensure!(
+            b.adlists.len() <= MAX_ADLISTS,
+            "blocking.adlists has {} entries, at most {MAX_ADLISTS} are supported",
+            b.adlists.len()
         );
         Ok(())
     }
@@ -331,6 +507,115 @@ mod tests {
             .collect();
         let e = err(&format!("[upstream]\nservers = [{}]", many.join(",")));
         assert!(e.contains("1 to 255"), "{e}");
+    }
+
+    #[test]
+    fn config_blocking_defaults() {
+        let c = Config::from_toml("").unwrap();
+        assert_eq!(c.storage.data_dir, Path::new("/var/lib/fenrir"));
+        let b = &c.blocking;
+        assert!(b.enabled && b.adlists.is_empty() && b.deny.is_empty());
+        assert_eq!(
+            (b.mode, b.ttl, b.ede),
+            (BlockingModeConfig::Null, 2, EdeConfig::Text)
+        );
+        assert_eq!((b.force4, b.force6), (None, None));
+        assert_eq!(b.special, SpecialConfig::default());
+        assert!(b.special.mozilla_canary && b.special.designated_resolver);
+    }
+
+    #[test]
+    fn config_reads_every_blocking_key() {
+        let c = Config::from_toml(
+            r#"
+            [storage]
+            data_dir = "data"
+            [blocking]
+            enabled = false
+            mode = "IP-NODATA-AAAA"
+            force4 = "10.0.0.1"
+            force6 = "fd00::1"
+            ttl = 60
+            ede = "code"
+            allow = ["good.test"]
+            deny = ["bad.test"]
+            allow_regex = ["^ok"]
+            deny_regex = ["ads"]
+            [blocking.special]
+            mozilla_canary = false
+            icloud_private_relay = false
+            designated_resolver = false
+            [[blocking.adlists]]
+            path = "lists/a.txt"
+            [[blocking.adlists]]
+            path = "/abs/b.txt"
+            kind = "allow"
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.storage.data_dir, Path::new("data"));
+        let b = &c.blocking;
+        assert!(!b.enabled);
+        assert_eq!(b.mode, BlockingModeConfig::IpNodataAaaa);
+        assert_eq!(b.force4, Some(Ipv4Addr::new(10, 0, 0, 1)));
+        assert_eq!(b.force6, Some("fd00::1".parse().unwrap()));
+        assert_eq!((b.ttl, b.ede), (60, EdeConfig::Code));
+        assert_eq!((b.allow.len(), b.deny.len()), (1, 1));
+        assert_eq!((b.allow_regex.len(), b.deny_regex.len()), (1, 1));
+        assert!(!b.special.mozilla_canary && !b.special.icloud_private_relay);
+        assert!(!b.special.designated_resolver);
+        assert_eq!(b.adlists[0].kind, AdlistKind::Block);
+        assert_eq!(b.adlists[1].kind, AdlistKind::Allow);
+        for (text, mode) in [
+            ("NULL", BlockingModeConfig::Null),
+            ("IP", BlockingModeConfig::Ip),
+            ("NXDOMAIN", BlockingModeConfig::NxDomain),
+            ("NODATA", BlockingModeConfig::NoData),
+        ] {
+            let c = Config::from_toml(&format!("[blocking]\nmode = \"{text}\"")).unwrap();
+            assert_eq!(c.blocking.mode, mode);
+        }
+    }
+
+    #[test]
+    fn config_invalid_blocking_values_rejected() {
+        let cases = [
+            ("[blocking]\nmode = \"null\"", "unknown variant `null`"),
+            ("[blocking]\nede = \"TEXT\"", "unknown variant `TEXT`"),
+            ("[blocking]\nforce4 = \"fd00::1\"", "invalid IPv4"),
+            ("[blocking]\nttl = 86401", "blocking.ttl"),
+            ("[blocking]\nlists = []", "unknown field `lists`"),
+            ("[blocking.special]\nesni = true", "unknown field `esni`"),
+            (
+                "[[blocking.adlists]]\nkind = \"block\"",
+                "missing field `path`",
+            ),
+            (
+                "[[blocking.adlists]]\npath = \"a\"\nkind = \"deny\"",
+                "unknown variant `deny`",
+            ),
+        ];
+        for (text, expected) in cases {
+            let e = err(text);
+            assert!(e.contains(expected), "{text:?} → {e}");
+        }
+        let many = "[[blocking.adlists]]\npath = \"a\"\n".repeat(1025);
+        assert!(err(&many).contains("at most 1024"));
+    }
+
+    #[test]
+    fn config_load_resolves_relative_paths() {
+        let dir = std::env::temp_dir().join(format!("fenrir-config-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("fenrir.toml");
+        let text = "[storage]\ndata_dir = \"data\"\n[[blocking.adlists]]\npath = \"lists/a.txt\"\n\
+                    [[blocking.adlists]]\npath = \"/abs/b.txt\"\n";
+        std::fs::write(&path, text).unwrap();
+        let c = Config::load(&path).unwrap();
+        assert_eq!(c.storage.data_dir, dir.join("data"));
+        assert_eq!(c.blocking.adlists[0].path, dir.join("lists/a.txt"));
+        assert_eq!(c.blocking.adlists[1].path, Path::new("/abs/b.txt"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
