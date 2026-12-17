@@ -52,7 +52,8 @@ There is intentionally no unreachable `LabelTooLong` variant on this wire-only A
 This refines M1.4's wording: length-byte 64 is a reserved label type, not a 64-byte label.
 
 Compression (RFC 1035 §4.1.4; RFC 9267 §§2–3): read both pointer octets before use;
-target must precede that pointer and be in bounds. At most **128 pointer jumps** per
+target must precede that pointer and be in bounds, and the name read from the target must
+end before the pointer (M1.15; a pointer into a later label's middle is rejected). At most **128 pointer jumps** per
 name; reject the 129th. The jump cap and expanded-length cap also stop a backward pointer
 whose subsequent labels revisit the pointer. No claim that a backward check alone stops
 all cycles. `Truncated` covers an absent length/data/pointer byte or invalid start offset.
@@ -102,9 +103,9 @@ supports compression for RR owners and general name reads. `question_end` includ
 QTYPE and QCLASS. The view borrows the packet and owns only bounded metadata.
 QR/opcode/QCLASS/RD handling belongs to the daemon: parsing is not permission to forward.
 
-Until M1.15 the parser stops at `question_end`, ignores subsequent bytes/counts and
-`key().dnssec_ok` is false. This is a staged core, not the finished EDNS implementation.
-At M1.15, walk all declared sections and require exact exhaustion; expose EDNS metadata.
+Since M1.15 the parser walks all declared sections after the question and requires exact
+exhaustion; it exposes EDNS metadata and `key().dnssec_ok` (§4). (M1.5–M1.14 stopped at
+`question_end`.)
 `key` clones the inline name; includes QTYPE, QCLASS, DO and CD exactly as ADR-008.
 It excludes ID, letter case, RD, EDNS size and options: the resolver rebuilds its upstream
 query rather than forwarding arbitrary client bytes (SPEC-upstream will define policy).
@@ -226,24 +227,31 @@ not `Vec::drain`. That extra machinery is out of scope for M1.
   60-second core smoke (M1.7), 600 seconds each before M1 closes (M1.24). Criterion:
   `QueryView::parse` + `key`. Default tests are hermetic; no live DNS lookups.
 
-## 7. Differences from hickory-proto (M1.7)
+## 7. Differences from hickory-proto (M1.7, extended M1.15)
 
 `crates/dns-wire/tests/differential.rs` fails on any accept/reject disagreement outside
-this list. When both accept, header, question and lowercased name must agree.
+this list. When both accept, header, question, lowercased name and EDNS fields must agree
+(hickory raises payload sizes under 512 to 512; we keep the raw value, §4).
 
 | We reject, hickory accepts | Reason |
 |---|---|
 | `QuestionCount` (QDCOUNT ≠ 1) | Lookup-path restriction (§3, RFC 9619 §4) |
 | `CompressedQuestion` | No name precedes the first question; hickory follows a pointer into the header (§3) |
 | `Name(UnsupportedLabelByte)` | Restricted dotted-ASCII representation (§2) |
+| `TrailingData` | Hickory ignores bytes after the last declared record; we require exact exhaustion (§3) |
+| `NonRootOpt` | An owner that is a pointer to a root byte is the root to hickory; we require the literal zero byte (§4, deterministic test). Other non-root owners: both reject |
+| `MalformedOption` | Hickory accepts an option cut off after its code; RFC 6891 §6.1.2 defines complete options |
 
 | We accept, hickory rejects | Reason |
 |---|---|
-| Malformed data after the question | Staged until M1.15: the parser stops at `question_end` (§3). The test requires hickory to accept the same header + question with the later sections removed |
+| RDATA contents | We keep RDATA opaque (§4); hickory decodes known types and options, rejects empty RDATA outside UPDATE and records after a TSIG. The test requires hickory to accept the same message with every record type and option code made opaque |
 
 Checked to agree (not differences): names over 255 wire bytes, reserved label types
-`0x40`/`0x80`, forward pointers. Our 128-jump cap (§2) is stricter than needed for any
-message hickory produces; no generated or mutated input reached it.
+`0x40`/`0x80`, forward pointers, OPT outside additional, duplicate OPT. Since M1.15 a
+pointer's target name must also end before the pointer (RFC 9267 §2), as in hickory; a
+pointer into the middle of a label is rejected as `NonBackwardPointer`. Our 128-jump cap
+(§2) is stricter than needed for any message hickory produces. Sweeps of 1,000,000 cases
+(5 × 200,000) found no other class.
 
 **Approval recorded:** Felix explicitly approved M1.3, including the restricted dotted-name
 representation, the reserved-label error refinement, and dropping post-OPT additionals.

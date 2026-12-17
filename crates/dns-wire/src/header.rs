@@ -51,7 +51,7 @@ pub struct Header {
 /// Why a message was rejected.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
-    /// The message ends before the header or the question is complete.
+    /// The message ends before the header, the question or a record is complete.
     #[error("message truncated")]
     Truncated,
     /// The message is longer than 65,535 bytes.
@@ -63,9 +63,24 @@ pub enum ParseError {
     /// The first question's name uses a compression pointer, but no earlier name exists.
     #[error("compression pointer in the first question")]
     CompressedQuestion,
-    /// The question name is malformed.
+    /// A name (question or record owner) is malformed.
     #[error(transparent)]
     Name(#[from] NameError),
+    /// Bytes remain after the last record the header's counts declare.
+    #[error("trailing data after the last record")]
+    TrailingData,
+    /// An OPT record is in the answer or authority section (RFC 6891 §6.1.1).
+    #[error("OPT record outside the additional section")]
+    OptOutsideAdditional,
+    /// The OPT record's owner isn't the root name as a single zero byte (RFC 6891 §6.1.2).
+    #[error("OPT record with a non-root owner")]
+    NonRootOpt,
+    /// More than one OPT record (RFC 6891 §6.1.1: FORMERR).
+    #[error("more than one OPT record")]
+    DuplicateOpt,
+    /// The OPT's options don't fill its RDATA exactly (RFC 6891 §6.1.2).
+    #[error("malformed EDNS option")]
+    MalformedOption,
 }
 
 impl Header {

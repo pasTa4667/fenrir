@@ -1,12 +1,14 @@
-//! Zero-copy view of an incoming DNS query: the header and its single question
-//! (RFC 1035 §§4.1.1–4.1.2).
+//! Zero-copy view of an incoming DNS query: the header, its single question
+//! (RFC 1035 §§4.1.1–4.1.2) and its EDNS record (RFC 6891).
 //!
-//! Until EDNS parsing lands (M1.15) the parser stops after the question and ignores any
-//! later bytes and section counts.
+//! Every later section is walked too, with bounds checks, so a query is accepted only if
+//! its declared counts match its bytes exactly. Only the OPT record is decoded.
 
+use crate::edns::Edns;
 use crate::header::{HEADER_LEN, Header, ParseError};
 use crate::key::QueryKey;
 use crate::name::{NameBuf, NameError};
+use crate::rr::{Sections, walk};
 
 /// Borrowed view of a query packet with exactly one question. Never allocates.
 #[derive(Debug)]
@@ -19,13 +21,15 @@ pub struct QueryView<'a> {
     qtype: u16,
     qclass: u16,
     question_end: usize,
+    edns: Option<Edns>,
+    signed: bool,
 }
 
 impl<'a> QueryView<'a> {
-    /// Parses the header and the one question of `packet`.
+    /// Parses the header and the one question of `packet`, and walks every record after it.
     ///
-    /// Accepting a packet only means it is well-formed: QR, opcode, class and RD are for the
-    /// caller to check before forwarding.
+    /// Accepting a packet only means it is well-formed: QR, opcode, class, RD and the EDNS
+    /// version are for the caller to check before forwarding.
     pub fn parse(packet: &'a [u8]) -> Result<Self, ParseError> {
         let header = Header::parse(packet)?;
         // RFC 9619 §4 forbids more than one question for QUERY. Zero questions is valid DNS
@@ -34,6 +38,8 @@ impl<'a> QueryView<'a> {
             return Err(ParseError::QuestionCount(header.qdcount));
         }
         let q = Question::read(packet)?;
+        let mut found = Sections::default();
+        walk(packet, &header, q.end, &mut found)?;
         Ok(Self {
             packet,
             header,
@@ -42,6 +48,8 @@ impl<'a> QueryView<'a> {
             qtype: q.qtype,
             qclass: q.qclass,
             question_end: q.end,
+            edns: found.edns,
+            signed: found.signed,
         })
     }
 
@@ -75,6 +83,16 @@ impl<'a> QueryView<'a> {
         self.question_end
     }
 
+    /// The query's OPT record, if it has one.
+    pub fn edns(&self) -> Option<Edns> {
+        self.edns
+    }
+
+    /// Whether the additional section holds a TSIG or SIG(0) signature (RFC 8945, RFC 2931).
+    pub fn is_signed(&self) -> bool {
+        self.signed
+    }
+
     /// The encoded question bytes, in the client's original letter case.
     pub(crate) fn question_bytes(&self) -> &'a [u8] {
         self.question
@@ -86,7 +104,7 @@ impl<'a> QueryView<'a> {
             qname: self.qname.clone(),
             qtype: self.qtype,
             qclass: self.qclass,
-            dnssec_ok: false,
+            dnssec_ok: self.edns.is_some_and(|e| e.dnssec_ok),
             checking_disabled: self.header.cd,
         }
     }
@@ -158,9 +176,8 @@ mod tests {
 
     #[test]
     fn query_parses_header_and_question() {
-        let mut p = simple(0x1234, true, "WWW.Example.com", 28, 1);
+        let p = simple(0x1234, true, "WWW.Example.com", 28, 1);
         let end = p.len();
-        p.extend_from_slice(&[0xde, 0xad]); // ignored until M1.15
         let q = QueryView::parse(&p).unwrap();
         assert_eq!(q.header().id, 0x1234);
         assert!(q.header().rd && q.header().cd && !q.header().qr);

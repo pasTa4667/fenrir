@@ -76,7 +76,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 **Checkpoint C:** `dig @127.0.0.1 -p 1053 example.com` answered via Quad9 over UDP → push.
 
 ### Phase D: EDNS0 + TCP (completes the M1 demo)
-- [ ] M1.15 dns-wire: EDNS0 OPT parsing (RR walker, DO bit in `QueryKey`)
+- [x] M1.15 dns-wire: EDNS0 OPT parsing (RR walker, DO bit in `QueryKey`)
 - [ ] M1.16 dns-server: UDP payload size + truncation (TC)
 - [ ] M1.17 EDNS end to end: forwarder sends OPT, reply OPT handling
 - [ ] M1.18 dns-server: TCP listener (RFC 7766)

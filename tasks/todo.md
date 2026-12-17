@@ -486,25 +486,40 @@ Manual: `dig @127.0.0.1 -p 1053 example.com A` → NOERROR with 2 A records via 
 
 ## Phase D: EDNS0 + TCP (completes the M1 demo)
 
-### - [ ] M1.15 dns-wire: EDNS0 OPT parsing
+### - [x] M1.15 dns-wire: EDNS0 OPT parsing
 
 **Description:** Finds and parses the OPT pseudo-record (RFC 6891). This means walking every
 section with bounds checks. The DO bit (RFC 3225) becomes part of `QueryKey`.
 
 **Acceptance criteria:**
-- [ ] An RR walker skips the answer, authority and additional sections, bounds-checking every
+- [x] An RR walker skips the answer, authority and additional sections, bounds-checking every
       name, `RDLENGTH` and count
-- [ ] OPT is accepted only in the additional section with the root owner name. It exposes the
+- [x] OPT is accepted only in the additional section with the root owner name. It exposes the
       UDP payload size, DO, version and extended-rcode bits. Two OPTs or a non-root owner →
       FORMERR (RFC 6891 §6.1.1)
-- [ ] `QueryView::edns()` and the DO bit in `key()`. Version > 0 can be answered with BADVERS
+- [x] `QueryView::edns()` and the DO bit in `key()`. Version > 0 can be answered with BADVERS
       (RFC 6891 §6.1.3). Error responses echo an OPT when the query had one (§7)
-- [ ] The differential test and the fuzz target cover OPT cases
+- [x] The differential test and the fuzz target cover OPT cases
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire edns`
-- [ ] `cargo test -p fenrir-dns-wire --test differential`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire edns`
+- [x] `cargo test -p fenrir-dns-wire --test differential`
+- [x] Gate passes
+
+**Implementation note:** `rr.rs` walks every record envelope (owner via a new `skip_name`
+that shares `NameBuf`'s bounded walker but allows any label byte), `edns.rs` decodes OPT and
+writes the minimal reply OPT. `QueryView` gains `edns()`, `is_signed()` (TSIG/SIG in
+additional, for SPEC-daemon §5) and DO in `key()`. Error replies echo an OPT (1232, version 0,
+DO copied, extended RCODE), so BADVERS now works; `write_formerr` adds an OPT the walk
+identified before failing. Hardening adopted from hickory: a pointer's target name must end
+before the pointer (RFC 9267 §2). Differential test now generates OPT (size/DO/version) and
+compares EDNS fields; "we accept, hickory rejects" is checked by making all record types and
+option codes opaque. New classes in SPEC-dns-wire §7 (TrailingData, NonRootOpt via a
+pointer owner, MalformedOption), each shown reachable; 5 × 200,000 cases clean. 14 `edns_*`
+unit tests, 3 new `response_*` tests. Fuzz target checks DO/OPT echo; 60 s smoke: 33.5 M runs,
+no crash. The dns-server cap test now pads with an RFC 7830 option (zero padding is
+`TrailingData` now). ~750 changed lines, well over the guide: walker, EDNS, replies and the
+oracle update depend on each other.
 
 **Dependencies:** M1.5, M1.6
 

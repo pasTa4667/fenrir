@@ -12,13 +12,16 @@
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
 
+mod edns;
 mod header;
 mod key;
 mod name;
 mod query;
 mod request;
 mod response;
+mod rr;
 
+pub use edns::Edns;
 pub use header::{Header, ParseError};
 pub use key::QueryKey;
 pub use name::{NameBuf, NameError};

@@ -1,13 +1,16 @@
 //! Small reply writers and in-place reply edits (SPEC-dns-wire §5).
 //!
 //! Error replies echo the client's ID, opcode, RD and CD and its question (RFC 1035 §4.1.1),
-//! so the client can match them to its query. Upstream replies are passed through as bytes:
+//! so the client can match them to its query, plus a minimal OPT if the client sent one
+//! (RFC 6891 §7). Upstream replies are passed through as bytes:
 //! only the ID is patched and the question's letter case restored for clients that randomize
 //! it (RFC 4343 §4.1). Nothing is ever inserted or removed, so compression pointers stay valid.
 
+use crate::edns::{Edns, write_opt};
 use crate::header::{HEADER_LEN, Header};
 use crate::key::QueryKey;
 use crate::query::{QueryView, Question};
+use crate::rr::{Sections, walk};
 
 /// Header byte 2: QR.
 const QR: u8 = 0x80;
@@ -40,16 +43,16 @@ pub enum Rcode {
 }
 
 impl Rcode {
-    /// The value for the header's 4-bit RCODE field, or `None` if it needs EDNS.
-    fn header_bits(self) -> Option<u8> {
+    /// The full 12-bit value: the header holds the low 4 bits, OPT the upper 8.
+    fn value(self) -> u16 {
         match self {
-            Self::NoError => Some(0),
-            Self::FormErr => Some(1),
-            Self::ServFail => Some(2),
-            Self::NxDomain => Some(3),
-            Self::NotImp => Some(4),
-            Self::Refused => Some(5),
-            Self::BadVers => None,
+            Self::NoError => 0,
+            Self::FormErr => 1,
+            Self::ServFail => 2,
+            Self::NxDomain => 3,
+            Self::NotImp => 4,
+            Self::Refused => 5,
+            Self::BadVers => 16,
         }
     }
 }
@@ -65,17 +68,28 @@ pub enum WriteError {
 /// Writes an error reply to `q` into `out` (cleared first; left empty on error).
 ///
 /// Copies ID, opcode, RD and CD; sets QR and RA (recursion is available through forwarding);
-/// clears AA, TC, AD and Z. The question is copied byte for byte; all other sections are
-/// empty. No OPT record until EDNS lands (M1.15), so [`Rcode::BadVers`] always fails for now.
+/// clears AA, TC, AD and Z. The question is copied byte for byte. If the query had an OPT,
+/// the reply gets a minimal one (our payload size, version 0, DO copied, the RCODE's upper
+/// bits; RFC 6891 §7); no other records. [`Rcode::BadVers`] needs that OPT.
 pub fn write_error_response(
     q: &QueryView<'_>,
     rcode: Rcode,
     out: &mut Vec<u8>,
 ) -> Result<(), WriteError> {
     out.clear();
-    let rcode = rcode.header_bits().ok_or(WriteError::EdnsRequired)?;
-    write_header(out, &q.header(), rcode, 1);
+    let value = rcode.value();
+    let edns = q.edns();
+    if value > 0x0f && edns.is_none() {
+        return Err(WriteError::EdnsRequired);
+    }
+    let [high, low] = value.to_be_bytes();
+    // 12 bits: the header takes the low 4, OPT's extended RCODE the upper 8.
+    let (header_bits, extended) = (low & 0x0f, (high << 4) | (low >> 4));
+    write_header(out, &q.header(), header_bits, 1, u16::from(edns.is_some()));
     out.extend_from_slice(q.question_bytes());
+    if let Some(edns) = edns {
+        write_opt(out, edns.dnssec_ok, extended);
+    }
     Ok(())
 }
 
@@ -85,6 +99,8 @@ pub fn write_error_response(
 /// a header, longer than 65,535 bytes, or a response (QR=1; answering it could start a
 /// reflection loop). Otherwise echoes what was validated: the header's ID/opcode/RD/CD, and
 /// the question if exactly one well-formed uncompressed question is present (else QDCOUNT=0).
+/// If walking the records found an OPT before the walk failed, a minimal OPT is added (RFC
+/// 6891 §7); its presence is never guessed from raw bytes.
 pub fn write_formerr(packet: &[u8], out: &mut Vec<u8>) -> bool {
     out.clear();
     let Ok(header) = Header::parse(packet) else {
@@ -93,13 +109,31 @@ pub fn write_formerr(packet: &[u8], out: &mut Vec<u8>) -> bool {
     if header.qr {
         return false;
     }
-    let question = (header.qdcount == 1)
-        .then(|| Question::read(packet).ok())
-        .flatten()
-        .and_then(|q| packet.get(HEADER_LEN..q.end));
-    write_header(out, &header, 1, u16::from(question.is_some()));
+    let (question, edns) = match header.qdcount {
+        0 => (None, find_opt(packet, &header, HEADER_LEN)),
+        1 => match Question::read(packet) {
+            Ok(q) => (
+                packet.get(HEADER_LEN..q.end),
+                find_opt(packet, &header, q.end),
+            ),
+            Err(_) => (None, None),
+        },
+        _ => (None, None),
+    };
+    let arcount = u16::from(edns.is_some());
+    write_header(out, &header, 1, u16::from(question.is_some()), arcount);
     out.extend_from_slice(question.unwrap_or_default());
+    if let Some(edns) = edns {
+        write_opt(out, edns.dnssec_ok, 0);
+    }
     true
+}
+
+/// The first OPT the record walk from `start` identifies, even if the walk then fails.
+fn find_opt(packet: &[u8], header: &Header, start: usize) -> Option<Edns> {
+    let mut found = Sections::default();
+    let _ = walk(packet, header, start, &mut found);
+    found.edns
 }
 
 /// Sets the message ID (bytes 0–1). Returns `false`, changing nothing, if `packet` is
@@ -169,15 +203,16 @@ fn response_question(reply: &[u8]) -> Option<Question> {
     Question::read(reply).ok()
 }
 
-/// Appends a reply header: QR=1, RA=1, ID/opcode/RD/CD from `query`, the given rcode and
-/// QDCOUNT, other counts and flags zero.
-fn write_header(out: &mut Vec<u8>, query: &Header, rcode: u8, qdcount: u16) {
+/// Appends a reply header: QR=1, RA=1, ID/opcode/RD/CD from `query`, the given rcode,
+/// QDCOUNT and ARCOUNT, other counts and flags zero.
+fn write_header(out: &mut Vec<u8>, query: &Header, rcode: u8, qdcount: u16, arcount: u16) {
     let flags0 = QR | ((query.opcode << 3) & OPCODE_MASK) | if query.rd { RD } else { 0 };
     let flags1 = RA | if query.cd { CD } else { 0 } | (rcode & 0x0f);
     out.extend_from_slice(&query.id.to_be_bytes());
     out.extend_from_slice(&[flags0, flags1]);
     out.extend_from_slice(&qdcount.to_be_bytes());
-    out.extend_from_slice(&[0; 6]);
+    out.extend_from_slice(&[0; 4]);
+    out.extend_from_slice(&arcount.to_be_bytes());
 }
 
 #[cfg(test)]
@@ -265,13 +300,88 @@ mod tests {
     }
 
     #[test]
-    fn response_error_reply_ignores_trailing_bytes() {
+    fn response_error_reply_drops_other_records() {
         let mut p = query(1, "a", 1, true, false);
         let len = p.len();
-        p.extend_from_slice(&[1, 2, 3]);
+        // One additional A record owned by the question name (pointer to offset 12).
+        p[11] = 1;
+        p.extend_from_slice(&[0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
         let mut out = Vec::new();
         write_error_response(&QueryView::parse(&p).unwrap(), Rcode::ServFail, &mut out).unwrap();
         assert_eq!(out.len(), len);
+        assert_eq!(&out[6..12], &[0; 6]);
+    }
+
+    /// `query(..)` plus OPT records with the given TTL bytes (ext. RCODE, version, flags).
+    fn with_opts(mut p: Vec<u8>, ttls: &[[u8; 4]]) -> Vec<u8> {
+        p[11] = u8::try_from(ttls.len()).unwrap();
+        for ttl in ttls {
+            p.extend_from_slice(&[0, 0, 41, 0x10, 0x00]); // root, OPT, payload 4096
+            p.extend_from_slice(ttl);
+            p.extend_from_slice(&[0, 0]);
+        }
+        p
+    }
+
+    #[test]
+    fn response_error_reply_echoes_opt() {
+        for (flags, dnssec_ok) in [(0x80, true), (0, false)] {
+            let p = with_opts(query(5, "a", 1, true, false), &[[0, 0, flags, 0]]);
+            let q = QueryView::parse(&p).unwrap();
+            let mut out = Vec::new();
+            write_error_response(&q, Rcode::ServFail, &mut out).unwrap();
+            assert_eq!(out.len(), q.question_end() + 11);
+            let m = Message::from_vec(&out).unwrap();
+            assert_eq!(m.metadata.response_code, ResponseCode::ServFail);
+            let edns = m.edns.unwrap();
+            assert_eq!(edns.max_payload(), 1232);
+            assert_eq!(edns.flags().dnssec_ok, dnssec_ok);
+            assert_eq!((edns.version(), edns.options().as_ref().len()), (0, 0));
+            assert!(m.additionals.is_empty());
+        }
+    }
+
+    #[test]
+    fn response_badvers_with_edns() {
+        let p = with_opts(query(5, "a", 1, true, false), &[[0, 1, 0, 0]]);
+        let q = QueryView::parse(&p).unwrap();
+        let mut out = Vec::new();
+        write_error_response(&q, Rcode::BadVers, &mut out).unwrap();
+        assert_eq!(out[3] & 0x0f, 0, "header holds the low 4 bits of 16");
+        let m = Message::from_vec(&out).unwrap();
+        // BADVERS and BADSIG share the value 16; hickory names it BADSIG.
+        assert_eq!(u16::from(m.metadata.response_code), 16);
+        assert_eq!(m.edns.unwrap().version(), 0);
+    }
+
+    #[test]
+    fn response_formerr_echoes_an_identified_opt() {
+        let base = query(9, "a", 1, true, false);
+        let duplicate = with_opts(base.clone(), &[[0, 0, 0x80, 0], [0, 0, 0, 0]]);
+        let mut malformed = with_opts(base.clone(), &[[0, 0, 0, 0]]);
+        let n = malformed.len();
+        malformed[n - 1] = 3; // RDLENGTH 3: one incomplete option
+        malformed.extend_from_slice(&[0, 10, 0]);
+        let mut no_question = with_opts(base.clone(), &[[0, 0, 0, 0]]);
+        no_question[5] = 0; // QDCOUNT 0: the OPT follows the header
+        no_question.drain(12..base.len());
+        for (p, dnssec_ok) in [(duplicate, true), (malformed, false), (no_question, false)] {
+            assert!(QueryView::parse(&p).is_err());
+            let mut out = Vec::new();
+            assert!(write_formerr(&p, &mut out));
+            let m = Message::from_vec(&out).unwrap();
+            assert_eq!(m.metadata.response_code, ResponseCode::FormErr);
+            let edns = m.edns.expect("OPT echoed");
+            assert_eq!(
+                (edns.flags().dnssec_ok, edns.max_payload()),
+                (dnssec_ok, 1232)
+            );
+        }
+        // Cut inside the OPT: it was never identified, so no OPT.
+        let p = with_opts(base, &[[0, 0, 0, 0]]);
+        let mut out = Vec::new();
+        assert!(write_formerr(&p[..p.len() - 3], &mut out));
+        assert!(Message::from_vec(&out).unwrap().edns.is_none());
     }
 
     #[test]

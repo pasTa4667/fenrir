@@ -16,7 +16,7 @@ pub struct QueryKey {
     pub qtype: u16,
     /// Question class, normally 1 = IN.
     pub qclass: u16,
-    /// EDNS DO bit (RFC 3225). Always `false` until OPT parsing lands (M1.15).
+    /// EDNS DO bit (RFC 3225); `false` without an OPT record.
     pub dnssec_ok: bool,
     /// CD bit from the header (RFC 4035 §3.2.2).
     pub checking_disabled: bool,

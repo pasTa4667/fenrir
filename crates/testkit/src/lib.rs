@@ -15,7 +15,7 @@ mod fake_upstream;
 
 pub use fake_upstream::{FakeUpstream, Received, Script};
 
-use hickory_proto::op::{Message, MessageType, OpCode, Query};
+use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query};
 use hickory_proto::rr::{Name, RecordType};
 
 /// Builds a DNS query (RFC 1035 §4.1). Defaults: ID 0x1234, RD=1, CD=0, no EDNS.
@@ -25,6 +25,7 @@ pub struct QueryBuilder {
     name: String,
     qtype: u16,
     cd: bool,
+    edns: Option<(u16, bool)>,
 }
 
 impl QueryBuilder {
@@ -35,6 +36,7 @@ impl QueryBuilder {
             name: name.to_owned(),
             qtype,
             cd: false,
+            edns: None,
         }
     }
 
@@ -50,6 +52,12 @@ impl QueryBuilder {
         self
     }
 
+    /// Adds an OPT record (RFC 6891) advertising `size` (raised to 512 by hickory) and DO.
+    pub fn edns(mut self, size: u16, dnssec_ok: bool) -> Self {
+        self.edns = Some((size, dnssec_ok));
+        self
+    }
+
     /// Encodes the query.
     pub fn build(self) -> Vec<u8> {
         let mut m = Message::new(self.id, MessageType::Query, OpCode::Query);
@@ -57,6 +65,11 @@ impl QueryBuilder {
         m.metadata.checking_disabled = self.cd;
         let name = Name::from_ascii(&self.name).unwrap();
         m.add_query(Query::query(name, RecordType::from(self.qtype)));
+        if let Some((size, dnssec_ok)) = self.edns {
+            let mut e = Edns::new();
+            e.set_max_payload(size).set_dnssec_ok(dnssec_ok);
+            m.set_edns(e);
+        }
         m.to_vec().unwrap()
     }
 }
@@ -78,5 +91,13 @@ mod tests {
         assert!(m.metadata.recursion_desired && m.metadata.checking_disabled);
         assert_eq!(m.queries[0].query_type(), RecordType::AAAA);
         assert_eq!(m.queries[0].name().to_ascii(), "Example.com.");
+        assert!(m.edns.is_none());
+    }
+
+    #[test]
+    fn builds_an_edns_query() {
+        let m = Message::from_vec(&QueryBuilder::new("a", 1).edns(1232, true).build()).unwrap();
+        let edns = m.edns.unwrap();
+        assert_eq!((edns.max_payload(), edns.flags().dnssec_ok), (1232, true));
     }
 }

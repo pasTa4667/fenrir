@@ -174,9 +174,23 @@ async fn short_oversize_and_responses_never_reach_the_handler() {
 #[tokio::test(flavor = "local")]
 async fn query_of_exactly_the_cap_is_answered() {
     let h = Harness::v4().await;
+    // A valid query padded to 4,096 bytes with an EDNS padding option (RFC 7830, code 12).
     let mut packet = QueryBuilder::new("cap.test", 1).id(9).build();
+    packet[11] = 1; // ARCOUNT
+    let rdlen = 4_096 - packet.len() - 11;
+    packet.extend_from_slice(&[0, 0, 41, 4, 0xd0, 0, 0, 0, 0]);
+    packet.extend_from_slice(&u16::try_from(rdlen).unwrap().to_be_bytes());
+    packet.extend_from_slice(&[0, 12]);
+    packet.extend_from_slice(&u16::try_from(rdlen - 4).unwrap().to_be_bytes());
     packet.resize(4_096, 0);
-    assert_eq!(h.ask(&packet).await.metadata.id, 9);
+    let reply = h.ask(&packet).await;
+    assert_eq!(reply.metadata.id, 9);
+    assert_eq!(reply.metadata.response_code, ResponseCode::NoError);
+    assert_eq!(
+        h.state.calls.get(),
+        1,
+        "the handler answered, not a FORMERR"
+    );
 }
 
 #[tokio::test(flavor = "local")]

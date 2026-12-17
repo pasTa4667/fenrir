@@ -20,3 +20,7 @@ Each entry: what was decided, why, and where it lives. Newest last.
 | 12 | M1.13 | The reply's RD bit is the upstream's (always 1), not the client's: copying it would need another wire edit for a cosmetic difference. | SPEC-daemon §5 |
 | 13 | M1.14 | M1.14 split into two commits (config + handler, then wiring + e2e) to keep chunks reviewable. | git log |
 | 14 | M1.14 | `deploy/fenrir.dev.toml` uses `log.level = "debug"` and the full Quad9 trio. | deploy/fenrir.dev.toml |
+| 15 | M1.15 | **Pointer hardening beyond the approved spec:** a compression pointer's target name must end before the pointer (RFC 9267 §2, as hickory does). Reported as the existing `NameError::NonBackwardPointer` (no new variant). Found by the differential sweep; legitimate encoders never violate it. | name.rs, SPEC-dns-wire §2/§7 |
+| 16 | M1.15 | A truncated RR owner reports `ParseError::Name(NameError::Truncated)` (like the question), not `ParseError::Truncated`. | rr.rs |
+| 17 | M1.15 | `write_formerr` includes an OPT for any TYPE=41 record whose envelope was complete before the walk failed (also duplicate/non-root/outside-additional), DO from the first one. For QDCOUNT=0 it walks from byte 12. | response.rs |
+| 18 | M1.15 | New "we reject, hickory accepts" classes (SPEC-dns-wire §7): `TrailingData`, `NonRootOpt` (pointer-to-root owner), `MalformedOption` (hickory accepts an option cut after its code). "We accept, hickory rejects" = RDATA contents, verified by making types/option codes opaque (and opcode UPDATE for empty RDATA). | differential.rs |

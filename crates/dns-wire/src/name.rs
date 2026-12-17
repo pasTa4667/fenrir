@@ -39,7 +39,8 @@ pub enum NameError {
     /// The expanded wire name is longer than 255 bytes (RFC 1035 §3.1).
     #[error("name longer than 255 bytes")]
     NameTooLong,
-    /// A compression pointer targets its own position or a later one (RFC 9267 §2).
+    /// A compression pointer targets its own position or a later one, or the name it points
+    /// to runs into the pointer itself (RFC 9267 §2).
     #[error("compression pointer does not point backward")]
     NonBackwardPointer,
     /// More than 128 compression pointers were followed for one name (RFC 9267 §3).
@@ -74,47 +75,8 @@ impl NameBuf {
             bytes: [0; CAPACITY],
             len: 0,
         };
-        let mut pos = offset;
-        // Set at the first pointer: that's where the name's own encoding ends.
-        let mut end = None;
-        let mut jumps = 0;
-        // Wire bytes read so far, excluding the root octet that must still follow.
-        let mut wire_len = 0;
-        loop {
-            let len_octet = *packet.get(pos).ok_or(NameError::Truncated)?;
-            match len_octet >> 6 {
-                0b00 if len_octet == 0 => {
-                    return Ok((name, end.unwrap_or(pos + 1)));
-                }
-                0b00 => {
-                    let label_len = usize::from(len_octet);
-                    wire_len += 1 + label_len;
-                    // The root octet still follows, so 254 is the most labels may use.
-                    if wire_len >= MAX_WIRE_LEN {
-                        return Err(NameError::NameTooLong);
-                    }
-                    let label = packet
-                        .get(pos + 1..pos + 1 + label_len)
-                        .ok_or(NameError::Truncated)?;
-                    name.push_label(label)?;
-                    pos += 1 + label_len;
-                }
-                0b11 => {
-                    let low = *packet.get(pos + 1).ok_or(NameError::Truncated)?;
-                    jumps += 1;
-                    if jumps > max_jumps {
-                        return Err(NameError::TooManyPointers);
-                    }
-                    let target = usize::from(u16::from_be_bytes([len_octet & 0x3f, low]));
-                    if target >= pos {
-                        return Err(NameError::NonBackwardPointer);
-                    }
-                    end.get_or_insert(pos + 2);
-                    pos = target;
-                }
-                _ => return Err(NameError::ReservedLabelType(len_octet)),
-            }
-        }
+        let end = walk(packet, offset, max_jumps, |label| name.push_label(label))?;
+        Ok((name, end))
     }
 
     /// The name as lowercase dotted text without the trailing dot. The root name is `""`.
@@ -148,6 +110,69 @@ impl NameBuf {
         }
         self.len = u8::try_from(len + label.len()).map_err(|_| NameError::NameTooLong)?;
         Ok(())
+    }
+}
+
+/// Skips the wire name at `offset` and returns the offset just past its original encoding.
+///
+/// Same bounds as [`NameBuf::read`] (length, pointers, reserved label types), but any label
+/// byte is allowed: record owners are opaque wire names, not policy names (SPEC-dns-wire §4).
+pub(crate) fn skip_name(packet: &[u8], offset: usize) -> Result<usize, NameError> {
+    walk(packet, offset, MAX_POINTER_JUMPS, |_| Ok(()))
+}
+
+/// Walks the wire name at `offset`, following compression pointers, and calls `on_label`
+/// for each label in order. Returns the offset just past the name's original encoding.
+fn walk(
+    packet: &[u8],
+    offset: usize,
+    max_jumps: u32,
+    mut on_label: impl FnMut(&[u8]) -> Result<(), NameError>,
+) -> Result<usize, NameError> {
+    let mut pos = offset;
+    // Set at the first pointer: that's where the name's own encoding ends.
+    let mut end = None;
+    let mut jumps = 0;
+    // Wire bytes read so far, excluding the root octet that must still follow.
+    let mut wire_len = 0;
+    // The last pointer's position: the name it points to must end before it (RFC 9267 §2).
+    let mut limit = usize::MAX;
+    loop {
+        if pos >= limit {
+            return Err(NameError::NonBackwardPointer);
+        }
+        let len_octet = *packet.get(pos).ok_or(NameError::Truncated)?;
+        match len_octet >> 6 {
+            0b00 if len_octet == 0 => return Ok(end.unwrap_or(pos + 1)),
+            0b00 => {
+                let label_len = usize::from(len_octet);
+                wire_len += 1 + label_len;
+                // The root octet still follows, so 254 is the most labels may use.
+                if wire_len >= MAX_WIRE_LEN {
+                    return Err(NameError::NameTooLong);
+                }
+                let label = packet
+                    .get(pos + 1..pos + 1 + label_len)
+                    .ok_or(NameError::Truncated)?;
+                on_label(label)?;
+                pos += 1 + label_len;
+            }
+            0b11 => {
+                let low = *packet.get(pos + 1).ok_or(NameError::Truncated)?;
+                jumps += 1;
+                if jumps > max_jumps {
+                    return Err(NameError::TooManyPointers);
+                }
+                let target = usize::from(u16::from_be_bytes([len_octet & 0x3f, low]));
+                if target >= pos {
+                    return Err(NameError::NonBackwardPointer);
+                }
+                end.get_or_insert(pos + 2);
+                limit = pos;
+                pos = target;
+            }
+            _ => return Err(NameError::ReservedLabelType(len_octet)),
+        }
     }
 }
 
@@ -296,6 +321,18 @@ mod tests {
     }
 
     #[test]
+    fn name_pointer_target_must_end_before_the_pointer() {
+        // 12: "x-" + root. 16: pointer to 14, the middle of that label: from there `-` (45)
+        // reads as a 45-byte label that runs over the pointer at 16.
+        let mut p = packet(&[2, b'x', b'-', 0, 0xc0, 14]);
+        p.extend_from_slice(&[0; 50]);
+        assert_eq!(skip_name(&p, 16), Err(NameError::NonBackwardPointer));
+        // 12: "x" + pointer to 18; 16: "y" + root. The target at 18 isn't before 14.
+        let p = packet(&[1, b'x', 0xc0, 14, 1, b'y', 0]);
+        assert_eq!(read(&p, 12), Err(NameError::NonBackwardPointer));
+    }
+
+    #[test]
     fn name_self_pointer_rejected() {
         let p = packet(&[0xc0, 12]);
         assert_eq!(read(&p, 12), Err(NameError::NonBackwardPointer));
@@ -309,9 +346,9 @@ mod tests {
 
     #[test]
     fn name_backward_cycle_stopped() {
-        // 12: label "a", then a pointer back to 12: each loop adds 2 wire bytes.
+        // 12: label "a", then a pointer back to 12: the target runs into the pointer.
         let p = packet(&[1, b'a', 0xc0, 12]);
-        assert_eq!(read(&p, 12), Err(NameError::NameTooLong));
+        assert_eq!(read(&p, 12), Err(NameError::NonBackwardPointer));
         // Pure pointer cycle without labels: 14 → 12 → (12: pointer to 14 is forward).
         let p = packet(&[0xc0, 14, 0xc0, 12]);
         assert_eq!(read(&p, 14), Err(NameError::NonBackwardPointer));
@@ -366,6 +403,29 @@ mod tests {
         assert_eq!(hash(&a), hash(&b));
         assert_ne!(a, c);
         assert_eq!(format!("{a:?}"), r#"NameBuf("example.com")"#);
+    }
+
+    #[test]
+    fn name_skip_allows_any_label_byte_but_keeps_bounds() {
+        let p = packet(&wire(&[&[b'a', b'.', 0x00, 0xff], b"com"]));
+        assert_eq!(skip_name(&p, 12), Ok(p.len()));
+        let mut p = packet(&wire(&[b"example"]));
+        let start = p.len();
+        p.extend_from_slice(&[1, b' ', 0xc0, 12]);
+        assert_eq!(skip_name(&p, start), Ok(start + 4));
+        assert_eq!(
+            skip_name(&packet(&[0xc0, 12]), 12),
+            Err(NameError::NonBackwardPointer)
+        );
+        assert_eq!(skip_name(&long_name(62), 12), Err(NameError::NameTooLong));
+        assert_eq!(
+            skip_name(&packet(&[0x80]), 12),
+            Err(NameError::ReservedLabelType(0x80))
+        );
+        assert_eq!(
+            skip_name(&packet(&[2, b'a']), 12),
+            Err(NameError::Truncated)
+        );
     }
 
     #[test]
