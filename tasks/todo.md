@@ -913,24 +913,528 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 
 ---
 
-# M2 Sinkhole (outline: detailed at Gate G2)
+# M2 Sinkhole
 
-- [ ] **Gate G2:** D1 FTL v6 research recorded; A4 decided (ADR-002); plan Q7 + Q8 answered → write the detailed M2 tasks here
-      (A4 → option (c), Q7, Q8 and M2 crate features approved 2026-12-17; D1 pending)
-- [ ] dns-server: process pipelined TCP queries concurrently, with a per-connection cap (decision-log #33)
-- [ ] D1 research findings (feeds SPEC-policy)
-- [ ] ADR-002 (+ A4) + `SPEC-blocklist.md`
-- [ ] blocklist: writer (`gravity.bin`, tmp + fsync + rename)
-- [ ] blocklist: reader (mmap, header and checksum validation, `// SAFETY:`) + lookup
-- [ ] blocklist: property tests + lookup bench
-- [ ] `SPEC-policy.md` (global lists only)
-- [ ] dns-wire: blocked-answer synthesis (NULL / NXDOMAIN / NODATA / IP), zero allocations
-- [ ] policy: exact allow/deny + gravity + `decide()` order
-- [ ] policy: regex allow/deny (`RegexSet`), special domains, blocking modes
-- [ ] `SPEC-pipeline.md`
-- [ ] pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
-- [ ] daemon: list files + `ArcSwap` snapshot + end-to-end demo test
-- [ ] **Checkpoint M2:** a domain from a local list file returns `0.0.0.0`
+> Gate G2 passed 2026-12-17 (plan §10.1). The demo: a domain from a local list file returns
+> `0.0.0.0`. The semantics come from SPEC §1.2, checked against Pi-hole FTL v6.9 (D1).
+
+- [x] **Gate G2:** D1 FTL v6 research recorded (`docs/research/D1-ftl-v6.md`); A4 → option (c);
+      Q7, Q8, the M2 crate features and D1's seven decisions approved (2026-12-17)
+
+## Phase G: TCP pipelining
+
+### - [ ] M2.1 dns-server: concurrent pipelined TCP queries
+
+**Description:** RFC 7766 §6.2.1.1 says servers SHOULD process pipelined queries concurrently,
+and they MAY reply out of order. M1 handles a connection's queries one at a time, so `dnsperf
+-m tcp` averaged 2.9 s per query (decision-log #33). With this task, a connection reads ahead,
+runs up to a per-connection cap of queries at once, and writes each reply as soon as it's ready.
+
+**Acceptance criteria:**
+- [ ] SPEC-dns-server decision 5 and §6 are updated to the approved direction, settling the
+      M2.1 row of plan §10.5: the cap, out-of-order replies, one writer at a time, and the
+      idle-timeout and EOF rules
+- [ ] Reading pauses while the cap is reached (backpressure, no unbounded buffering). Replies
+      are always whole frames, never interleaved
+- [ ] Each query still goes through `admit` and the same `Handler`. A handler `Drop` sends
+      nothing for that query and keeps the connection open
+- [ ] EOF from the client lets in-flight queries finish and their replies go out. A write error
+      or the idle timeout cancels every query on that connection. The idle timeout doesn't fire
+      while a query is in flight
+- [ ] The global `tcp_connections` cap is unchanged, so total in-flight work is bounded by
+      connections × per-connection cap. No new crate
+- [ ] Tests:
+      - a slow first query and a fast second one → the second reply arrives first
+      - with cap N, query N+1 doesn't start until one finishes
+      - 50 pipelined queries → 50 whole, matching replies
+      - 3 queries followed by a half-close → 3 replies
+      - a slow query outlives the idle timeout without the connection closing
+
+**Verification:**
+- [ ] `cargo test -p fenrir-dns-server --test tcp`, run 20 times without a flake
+- [ ] Gate passes
+- [ ] Manual: rerun the M1 `dnsperf -m tcp` load against the dev daemon. The average should be
+      close to UDP's (~34 ms). Record it as an addendum in `bench/results/2026-12-17-M1.md`
+
+**Dependencies:** None (builds on M1.18)
+
+**Files likely touched:** `crates/dns-server/src/tcp.rs`, `crates/dns-server/tests/tcp.rs`,
+`SPEC-dns-server.md`, `crates/fenrir/src/config.rs` (if the cap is configurable),
+`bench/results/2026-12-17-M1.md`
+
+**Estimated scope:** M. If it grows past ~300 lines, split it: spec + read/write split with a cap
+of 1 first, then concurrency.
+
+### - [ ] Checkpoint G: TCP pipelining
+- [ ] Gate passes. `dnsperf -m tcp` shows no head-of-line blocking
+- [ ] Felix has reviewed → push, CI green
+
+## Phase H: Blocklist
+
+### - [ ] M2.2 ADR-002 + `SPEC-blocklist.md`
+
+**Description:** Records the `gravity.bin` format (ARCHITECTURE §5.2, as amended at Gate G2)
+as ADR-002, and specifies the `blocklist` crate's API, errors and tests. Felix reviews both
+before any blocklist code is written.
+
+**Acceptance criteria:**
+- [ ] ADR-002:
+      - **Context:** 1M domains on a 512 MB Pi.
+      - **Decision:** a hashed, sorted, memory-mapped struct-of-arrays file. Two seeds (exact
+        entries and ABP suffix entries), the header flag, and allow lists through snapshot masks.
+      - **Alternatives:** `HashSet<String>`, FST, Bloom filter, and A4 options (a) and (b).
+      - **Consequences:** no names in the file, a false-match rate of ≈ 5·10⁻¹⁴, the only
+        `unsafe`, and updates by rename only (SIGBUS).
+- [ ] SPEC-blocklist:
+      - the byte layout with alignment, endianness and checksum
+      - the builder's input (normalized name, kind exact/suffix, adlist id), dedupe and set merging
+      - the writer (tmp → fsync → rename → fsync of the directory)
+      - the reader's validation order and its typed errors
+      - the lookup API (the OR of every matching adlist set)
+      - limits, the `// SAFETY:` argument, and the test and bench plan
+- [ ] Settles the blocklist rows of plan §10.5. ARCHITECTURE §10 links ADR-002
+
+**Verification:**
+- [ ] Felix approves both documents
+
+**Dependencies:** Gate G2
+
+**Files likely touched:** `docs/adr/002-gravity-file.md`, `SPEC-blocklist.md`, `ARCHITECTURE.md`
+
+**Estimated scope:** S (docs)
+
+### - [ ] M2.3 blocklist: builder + atomic writer
+
+**Description:** Creates the `fenrir-blocklist` crate. The builder collects entries of the form
+(name, kind, adlist), merges duplicates into adlist sets and sorts them. It then writes
+`gravity.bin` in a way that never lets a reader see a half-written file.
+
+**Acceptance criteria:**
+- [ ] New crate `fenrir-blocklist` with `//!` docs covering hashing, struct-of-arrays and why
+      the file is memory-mapped. Workspace dependencies `xxhash-rust` (`xxh3`) and `memmap2` are
+      added at the SPEC §3 versions
+- [ ] Builder:
+      - one hash added from several adlists becomes one entry whose set holds all their bits
+      - identical sets share one set id
+      - passing the adlist limit or the set-id limit gives a typed error
+- [ ] Writer: `gravity.bin.tmp` → write → fsync → rename → fsync of the directory. On any
+      error, the old file is untouched and the tmp file is removed
+- [ ] The header follows SPEC-blocklist. The suffix flag is set exactly when there's a suffix
+      entry. The file ends with an xxh3 checksum. The output is byte-for-byte the same
+      whatever order the input came in
+- [ ] Tests:
+      - golden bytes for a 3-entry file
+      - shuffled input gives identical output
+      - dedupe and set merging
+      - each limit error
+      - a failed write (read-only directory) leaves the old file intact
+
+**Verification:**
+- [ ] `cargo test -p fenrir-blocklist`
+- [ ] Gate passes
+
+**Dependencies:** M2.2
+
+**Files likely touched:** `Cargo.toml`, `crates/blocklist/{Cargo.toml,src/lib.rs,src/format.rs,src/build.rs}`
+
+**Estimated scope:** M
+
+### - [ ] M2.4 blocklist: mmap reader + lookup ⚠
+
+**Description:** Opens `gravity.bin` with `mmap`, validates it, and answers "which adlists
+contain this name?" with a binary search, walking the suffixes when the file has ABP entries.
+This task holds the project's only `unsafe` (SPEC §8): mapping the file.
+
+**Acceptance criteria:**
+- [ ] `Blocklist::open(path)` checks, in order: size, magic, version, hash id, that N and M fit
+      the file exactly, alignment, then the checksum. Each check has its own error variant.
+      A missing file is its own error, so the daemon can decide what it means
+- [ ] `Blocklist::empty()` exists for "no gravity yet". `from_bytes` shares all validation, so
+      tests don't need files
+- [ ] The only `unsafe` is `Mmap::map`. `#[allow(unsafe_code)]` covers just that function,
+      with a `// SAFETY:` comment: the file is opened read-only, is only ever replaced by
+      rename, and is never truncated in place
+- [ ] Lookup:
+      - an exact lookup (seed A) first
+      - then, only if the flag is set, every suffix, including the name itself (seed B)
+      - the result is the OR of all matching sets
+      - no allocation and no unchecked indexing
+- [ ] Tests:
+      - `||example.com^` matches `example.com` and `a.b.example.com`, but not
+        `notexample.com` or `com`
+      - an exact entry doesn't match subdomains
+      - two matching entries OR their bits
+      - with the flag clear, no suffix lookups happen
+      - every corruption (a flipped byte, truncation, wrong version, N too large) gives its
+        own error and never a panic
+
+**Verification:**
+- [ ] `cargo test -p fenrir-blocklist`
+- [ ] Gate passes. CI covers Linux after Checkpoint H
+
+**Dependencies:** M2.3
+
+**Files likely touched:** `crates/blocklist/src/{read.rs,lookup.rs,lib.rs}`
+
+**Estimated scope:** M
+
+### - [ ] M2.5 blocklist: property tests + lookup bench
+
+**Description:** Shows that the builder and the reader agree with a simple model for any input,
+and measures lookup speed at 1M entries.
+
+**Acceptance criteria:**
+- [ ] proptest: random (name, kind, adlist) entries → build → open. For random query names,
+      `lookup` equals a `HashMap` model of the exact and suffix rules. No false negatives
+- [ ] proptest: `from_bytes` never panics on arbitrary bytes, or on valid files with random
+      byte flips
+- [ ] criterion `benches/lookup.rs` with 1M synthetic entries: an exact hit, a miss, and a miss
+      that walks 5 suffixes. The file size is reported (expected ≈ 10 MB)
+
+**Verification:**
+- [ ] `cargo test -p fenrir-blocklist`
+- [ ] `cargo bench -p fenrir-blocklist`. Numbers go in the task note for M2.15
+- [ ] Gate passes
+
+**Dependencies:** M2.4
+
+**Files likely touched:** `crates/blocklist/{Cargo.toml,tests/model.rs,benches/lookup.rs}`
+
+**Estimated scope:** S
+
+### - [ ] Checkpoint H: Blocklist
+- [ ] Gate passes. A 1M-entry `gravity.bin` builds, opens and answers correctly
+- [ ] Felix has reviewed → push, CI green on Linux and macOS (mmap on both)
+
+## Phase I: Blocked answers + policy
+
+### - [ ] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
+
+**Description:** Specifies the `policy` crate for M2 (global lists only) using D1's verified
+semantics, plus the blocked-answer builders that `dns-wire` gains. Felix reviews both before
+any code is written.
+
+**Acceptance criteria:**
+- [ ] SPEC-policy:
+      - SPEC §1.2 steps 1–7 as the `decide()` contract
+      - the M2 contents of `PolicySnapshot`: exact allow/deny, the regex sets,
+        `Arc<Blocklist>`, adlist `block_mask` and `allow_mask`, special-domain switches,
+        the blocking mode, and the enabled flag
+      - the `Decision` and `BlockReason` types and the reply types
+      - `PolicyBuilder` and its errors (bad regex, back-reference, `;` option, bad domain)
+      - a "Pi-hole parity" section that lists the differences
+- [ ] SPEC-dns-wire, a new section on blocked answers:
+      - the builder API and its answer kinds: NXDOMAIN, NODATA, REFUSED, and address records
+        for A/AAAA/ANY
+      - header rules: RA=1, AD=0, AA only with addresses, RD/CD copied, the question echoed
+        in the client's letter case
+      - TTL, no SOA, the OPT echo and Extended DNS Error (code 15 + text, `none` / `code` / `text`)
+      - size bounds
+- [ ] Settles the policy and dns-wire rows of plan §10.5
+
+**Verification:**
+- [ ] Felix approves both
+
+**Dependencies:** M2.2 (the `Blocklist` API)
+
+**Files likely touched:** `SPEC-policy.md`, `SPEC-dns-wire.md`
+
+**Estimated scope:** S (docs)
+
+### - [ ] M2.7 dns-wire: blocked-answer synthesis
+
+**Description:** Builds the reply to a blocked query directly in the output buffer: NXDOMAIN,
+NODATA, REFUSED, or address records. Which one a query gets is decided by policy (M2.11).
+This task only builds the bytes.
+
+**Acceptance criteria:**
+- [ ] Per the SPEC-dns-wire amendment:
+      - the header bits, and the question echoed exactly as the client sent it
+      - A → one A record, AAAA → one AAAA record, ANY → both (when both addresses are given)
+      - answer names point to the question (`0xC00C`), with the caller's TTL
+      - NXDOMAIN and NODATA carry no SOA
+- [ ] Writes only into the caller's cleared, reused `out`. No other allocation
+- [ ] Tests:
+      - every answer kind × qtype (A, AAAA, ANY, TXT, HTTPS)
+      - hickory-proto parses every reply and agrees on rcode, flags, records and TTLs
+      - a mixed-case question is echoed byte for byte
+
+**Verification:**
+- [ ] `cargo test -p fenrir-dns-wire blocked`
+- [ ] Gate passes
+
+**Dependencies:** M2.6
+
+**Files likely touched:** `crates/dns-wire/src/{blocked.rs,lib.rs}`
+
+**Estimated scope:** M
+
+### - [ ] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
+
+**Description:** When the client sent EDNS, a blocked reply carries an OPT record with an
+Extended DNS Error (RFC 8914) saying why it was blocked: code 15 "Blocked" plus a short text.
+
+**Acceptance criteria:**
+- [ ] An OPT is added only if the query had one: our payload size, DO copied, version 0
+- [ ] The EDE option has code 15, with the INFO-TEXT `gravity`, `denylist`, `regex` or
+      `special` according to the `none` / `code` / `text` setting
+- [ ] Tests:
+      - with and without a client OPT
+      - each setting
+      - hickory parses the EDE code and text
+      - DO is echoed
+
+**Verification:**
+- [ ] `cargo test -p fenrir-dns-wire`
+- [ ] Gate passes. Checked by hand with `dig` in M2.14 (`EDE: 15 (Blocked): (gravity)`)
+
+**Dependencies:** M2.7
+
+**Files likely touched:** `crates/dns-wire/src/{blocked.rs,edns.rs}`
+
+**Estimated scope:** S
+
+### - [ ] M2.9 policy: snapshot, exact lists, gravity and antigravity
+
+**Description:** Creates the `fenrir-policy` crate: an immutable snapshot that answers "forward
+or block, and why?" for M2's global lists. This task covers the exact allow and deny lists, and
+gravity with its allow lists.
+
+**Acceptance criteria:**
+- [ ] `PolicySnapshot::decide` per SPEC-policy. This task covers these steps: exact allow →
+      exact deny → antigravity → gravity. M2.10 and M2.11 add their steps in the right places
+- [ ] `PolicyBuilder` builds the exact lists from normalized names and rejects invalid names
+      with typed errors
+- [ ] Gravity is `Arc<Blocklist>` plus `block_mask` and `allow_mask` (A4 option c). Every
+      adlist is enabled for every client in M2
+- [ ] `Decision` records the source that matched, for stats and for the EDE text
+- [ ] Tests (table-driven, in D1 order):
+      - exact allow beats exact deny and gravity
+      - exact deny beats antigravity
+      - antigravity beats gravity
+      - `@@||d^` allows subdomains, and `||d^` blocks them
+      - a name in no list is forwarded
+      - an empty blocklist works
+
+**Verification:**
+- [ ] `cargo test -p fenrir-policy`
+- [ ] Gate passes
+
+**Dependencies:** M2.4, M2.6
+
+**Files likely touched:** `Cargo.toml`, `crates/policy/{Cargo.toml,src/lib.rs,src/snapshot.rs,src/build.rs}`
+
+**Estimated scope:** M
+
+### - [ ] M2.10 policy: regex allow/deny
+
+**Description:** Adds the regex lists: regex allow right after exact allow, and regex deny last
+(SPEC §1.2 steps 2 and 7). Patterns are compiled once into a `RegexSet` when the snapshot is
+built.
+
+**Acceptance criteria:**
+- [ ] `regex` is added (default features, approved). There's one case-insensitive `RegexSet`
+      per list. The lowest-index match is reported, which is Pi-hole's "first in list order"
+- [ ] These are rejected when the snapshot is built, with an error that names the entry:
+      - syntax errors
+      - back-references
+      - `;` options (the message says they're planned for M4)
+      - sets over the size limit (`RegexSetBuilder::size_limit`)
+- [ ] Tests:
+      - the wildcard `(^|\.)example\.com$` matches the apex and subdomains
+      - uppercase patterns match
+      - regex allow beats exact deny and gravity
+      - antigravity beats regex deny
+      - the first-match index is reported
+      - each rejection
+      - a corpus of widely used community regexes compiles and matches as expected
+
+**Verification:**
+- [ ] `cargo test -p fenrir-policy regex`
+- [ ] Gate passes
+
+**Dependencies:** M2.9
+
+**Files likely touched:** `Cargo.toml`, `crates/policy/src/{regex.rs,snapshot.rs,build.rs}`
+
+**Estimated scope:** M
+
+### - [ ] M2.11 policy: special domains, blocking switch, reply selection
+
+**Description:** Adds step 1 (blocking switched off) and step 3 (special domains), and maps
+every block decision to the reply the client gets, using the blocking-mode table in SPEC §1.2.
+
+**Acceptance criteria:**
+- [ ] Special domains per SPEC §1.2:
+      - `use-application-dns.net`, A and AAAA only → NXDOMAIN
+      - the iCloud Private Relay pair → NXDOMAIN
+      - `resolver.arpa` and its subdomains → NODATA, matched at a label boundary
+      - each one can be switched off, allow entries override them, and blocking off disables them
+- [ ] Reply selection: special domains force their own reply. Otherwise the mode
+      (`NULL` / `IP` / `IP-NODATA-AAAA` / `NXDOMAIN` / `NODATA`) decides per qtype. `IP` uses
+      the arrival address unless a fixed one is configured. A family mismatch is handled as
+      SPEC-policy decides
+- [ ] Tests:
+      - every row of the SPEC §1.2 mode table
+      - each special domain, including its qtype rule and `notresolver.arpa`
+      - each switch, and allow overriding a special domain
+      - with blocking off, everything is forwarded
+
+**Verification:**
+- [ ] `cargo test -p fenrir-policy`
+- [ ] Gate passes
+
+**Dependencies:** M2.10, M2.7 (the answer-kind type)
+
+**Files likely touched:** `crates/policy/src/{special.rs,reply.rs,snapshot.rs}`
+
+**Estimated scope:** M
+
+### - [ ] Checkpoint I: Blocked answers + policy
+- [ ] Gate passes. `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is tested
+- [ ] Felix has reviewed → push, CI green
+
+## Phase J: Pipeline + daemon
+
+### - [ ] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
+
+**Description:** Specifies the `pipeline` crate (M2 scope), which replaces the daemon's
+`ForwardHandler`, and the M2 config the daemon reads.
+
+**Acceptance criteria:**
+- [ ] SPEC-pipeline:
+      - `Pipeline<R: Resolve>` implements `Handler`. It holds `Arc<ArcSwap<PolicySnapshot>>`,
+        the resolver, the event sink and the reply settings
+      - the per-query flow: load the snapshot → decide → synthesize or resolve → EDNS fix-up
+      - the behavior table moves here from SPEC-daemon §5 (NOTIMP, REFUSED for signed queries
+        and AXFR/IXFR, SERVFAIL)
+      - `QueryEventSink` + `NoopSink` (Q8), with the event fields M2 can fill
+- [ ] SPEC-daemon amendment:
+      - the `[blocking]` table: enabled, mode, fixed IPv4/IPv6, TTL, EDE setting,
+        special-domain switches
+      - list sources: adlist files with kind block/allow, exact allow/deny, regex allow/deny
+      - the data directory for `gravity.bin`
+      - what happens with a missing list file or a bad regex
+      - the startup order: compile → mmap → snapshot → bind
+- [ ] Settles the pipeline and daemon rows of plan §10.5
+
+**Verification:**
+- [ ] Felix approves both
+
+**Dependencies:** M2.6
+
+**Files likely touched:** `SPEC-pipeline.md`, `SPEC-daemon.md`
+
+**Estimated scope:** S (docs)
+
+### - [ ] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
+
+**Description:** Creates the `fenrir-pipeline` crate. The M1 handler's logic moves into the
+pipeline, which adds the policy step: blocked queries are answered locally, and everything else
+goes to the resolver as before.
+
+**Acceptance criteria:**
+- [ ] `Pipeline<R: Resolve>` per SPEC-pipeline, generic (ADR-005). `ForwardHandler` is removed
+      from the daemon, and its tests move here and still pass
+- [ ] The blocked path is `decide` → reply selection → dns-wire synthesis with the client's
+      EDNS → `Outcome::Reply`. It never calls the resolver
+- [ ] The snapshot is loaded once per query (`ArcSwap::load`). Each query sends one
+      `QueryEvent` to the sink (a no-op in M2)
+- [ ] Tests with a fake `Resolve` that counts calls:
+      - a blocked query → 0 resolver calls and the right reply
+      - an allowed query is forwarded unchanged
+      - `IP` mode uses `Request.local`
+      - the M1 behavior table still holds
+      - a snapshot swapped between two queries applies to the second
+
+**Verification:**
+- [ ] `cargo test -p fenrir-pipeline`
+- [ ] `cargo test -p fenrir`: the M1 end-to-end tests are unchanged
+- [ ] Gate passes
+
+**Dependencies:** M2.8, M2.11, M2.12
+
+**Files likely touched:** `Cargo.toml`, `crates/pipeline/*`, `crates/fenrir/src/{handler.rs,daemon.rs}`,
+`crates/fenrir/Cargo.toml`
+
+**Estimated scope:** M. If it grows past ~300 lines, split it: first move `ForwardHandler` into
+the pipeline unchanged, then add the policy step.
+
+### - [ ] M2.14 daemon: list files → `gravity.bin` → snapshot (M2 demo)
+
+**Description:** The daemon reads the M2 config, compiles the configured list files into
+`gravity.bin`, maps the file, builds the policy snapshot and serves through the pipeline. This
+completes the M2 demo.
+
+**Acceptance criteria:**
+- [ ] Config keys per the SPEC-daemon amendment, with `deny_unknown_fields`. Each new error
+      has a test
+- [ ] List-file reader (the M2 stand-in for M4's gravity, Q7):
+      - one entry per line
+      - `#` comments and blank lines are skipped
+      - a plain domain or `||d^` (`@@||d^` in allow files)
+      - names are normalized with the dns-wire rules
+      - invalid lines are counted, with one summary log line per file, and aren't fatal
+- [ ] Startup:
+      - compile to `<data_dir>/gravity.bin` with the atomic writer
+      - open it with the mmap reader, build the snapshot, publish it through `ArcSwap`
+      - no list files → an empty blocklist
+      - one log line with the entry count, adlist count and build time
+- [ ] `deploy/fenrir.dev.toml` gains blocking settings, plus an example list `deploy/lists/dev-block.txt`
+- [ ] End-to-end tests (real daemon, loopback):
+      - a listed domain → `0.0.0.0` (A) and `::` (AAAA), with EDE text `gravity`
+      - `||d^` blocks a subdomain, and an allow-file entry beats it
+      - exact deny and regex deny from the config work
+      - an unlisted domain is still forwarded through `FakeUpstream`
+      - `use-application-dns.net` → NXDOMAIN
+      - a blocked answer over TCP
+
+**Verification:**
+- [ ] `cargo test -p fenrir`
+- [ ] Gate passes
+- [ ] Manual: `dig @127.0.0.1 -p 1053 <listed domain>` → `0.0.0.0` and `EDE: 15 (Blocked): (gravity)`
+
+**Dependencies:** M2.3, M2.4, M2.13
+
+**Files likely touched:** `crates/fenrir/src/{config.rs,daemon.rs,lists.rs}`,
+`crates/fenrir/tests/blocking.rs`, `deploy/fenrir.dev.toml`, `deploy/lists/dev-block.txt`
+
+**Estimated scope:** M. Likely split: config + list reader first, then wiring + end-to-end tests.
+
+### - [ ] M2.15 M2 benchmark entry, demo, docs
+
+**Description:** Closes M2 as SPEC §6.1 requires: a demo plus a benchmark entry.
+
+**Acceptance criteria:**
+- [ ] `bench/results/<date>-M2.md` contains:
+      - criterion numbers for blocklist lookup (hit, miss, suffix walk), blocked-answer
+        synthesis and `decide()`
+      - `dnsperf` over loopback on blocked names only (no upstream involved), labeled "not
+        reference hardware"
+      - `dnsperf -m tcp` after M2.1, compared with M1's 2.9 s
+      - for a synthetic 1M-domain gravity: compile time, file size, startup time, and idle
+        and loaded RSS
+- [ ] ARCHITECTURE §10 marks ADR-002 accepted. Specs match the code, with "As built" sections
+      wherever the code changed them
+- [ ] The chunk summary contains the full M2 demo script
+
+**Verification:**
+- [ ] Gate passes
+- [ ] Manual: Felix runs the demo script
+
+**Dependencies:** M2.14
+
+**Files likely touched:** `bench/queries/m2-blocked.txt`, `bench/results/<date>-M2.md`,
+`ARCHITECTURE.md`, `SPEC-*.md`
+
+**Estimated scope:** S
+
+### - [ ] Checkpoint J: M2 done
+- [ ] The §6.1 M2 demo passes: a domain from a local list file returns `0.0.0.0`
+- [ ] Gate passes. CI green
+- [ ] Felix has approved → push; then start Gate G3
+
+---
 
 # M3 Fast (outline: detailed at Gate G3)
 
@@ -948,7 +1452,7 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 
 # M4 Pi-hole core (outline: detailed at Gate G4)
 
-- [ ] **Gate G4:** A5, A6, A7, A8 resolved; D1 findings in SPEC-policy; ADR-006; SQLite schema reviewed before its first migration is committed
+- [ ] **Gate G4:** A5, A6, A8 resolved (A7 settled by D1); D1 findings in SPEC-policy; ADR-006; SQLite schema reviewed before its first migration is committed
 - [ ] store: schema + migrations, writer thread, read-only connections
 - [ ] gravity: conditional download (ETag / If-Modified-Since)
 - [ ] gravity: parsers (hosts / plain / ABP subset) + IDNA normalization
@@ -960,6 +1464,6 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 - [ ] policy: local records (+ A8)
 - [ ] policy: conditional-forwarding routes (`RouteId`)
 - [ ] pipeline: CNAME inspection
-- [ ] dns-server: per-client rate limit (A7)
+- [ ] dns-server: per-client rate limit (REFUSED over UDP + TCP, fixed window, not logged: SPEC §1.2)
 - [ ] End-to-end tests: per-client blocking; query history survives a restart
 - [ ] **Checkpoint M4:** gravity built from real adlists, per-client blocking works, query history survives a restart

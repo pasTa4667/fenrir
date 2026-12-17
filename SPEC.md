@@ -57,20 +57,59 @@ involved, with RFC references.
 
 ### 1.2 Pi-hole semantics we follow
 
-- **Gravity entries match exactly.** `ads.example.com` in a list does *not* block `x.ads.example.com`.
-- **Subdomain blocking comes only from regex/wildcard entries.** A wildcard `example.com` is stored as the regex `(^|\.)example\.com$`.
-- **Allow always wins.** An exact or regex allow entry overrides exact deny, gravity, and regex deny. The result records which list matched, for stats.
-- **Adlists are assigned to groups. Clients are assigned to groups.** A client is blocked by a gravity entry only if the entry comes from an adlist in one of the client's groups. Unknown clients belong to the `default` group.
-- **Allowlist subscriptions ("antigravity").** An adlist can be of type `allow`.
-- **Blocking modes:**
-  - `NULL` (default): A → `0.0.0.0`, AAAA → `::`, other types → NODATA.
-  - Also `NXDOMAIN`, `NODATA`, and `IP` (a custom address).
-- **Special domains** (each can be switched off):
-  - `use-application-dns.net` → NXDOMAIN. This tells Firefox not to switch to DoH on its own.
-  - `mask.icloud.com` and `mask-h2.icloud.com` → NXDOMAIN (iCloud Private Relay).
-- **Rate limit default:** 1000 queries per 60 s per client.
+Checked against the Pi-hole FTL v6.9 source (D1; findings and source lines in
+[`docs/research/D1-ftl-v6.md`](docs/research/D1-ftl-v6.md)). Places where Fenrir
+deliberately differs are marked **Differs**.
 
-These are checked against Pi-hole FTL v6 before `SPEC-policy.md` is written (see §13).
+- **Decision order.** The first step that matches decides:
+  1. Blocking is switched off → forward. Special domains are off too.
+  2. Exact allow, then regex allow → forward. Allow beats every step below.
+  3. Special domain → its fixed reply (below).
+  4. Exact deny → blocked.
+  5. Allowlist subscription ("antigravity") → forward. It overrides gravity and regex deny,
+     but **not** exact deny.
+  6. Gravity → blocked.
+  7. Regex deny → blocked. The first matching regex in list order counts.
+
+  The result records which list matched, for stats.
+- **Gravity entries come in two kinds:**
+  - A plain domain matches exactly: `ads.example.com` does *not* block `x.ads.example.com`.
+  - An ABP entry `||example.com^` matches the domain **and every subdomain**. Allowlist
+    subscriptions use `@@||example.com^`. No other ABP syntax is supported.
+- **Wildcards** in the manual lists are regexes: a wildcard `example.com` is stored as `(^|\.)example\.com$`.
+- **Regex lists** match case-insensitively. **Differs:** they use Rust `regex` syntax, which
+  is close to Pi-hole's POSIX ERE. Back-references and FTL's `;querytype=` / `;invert` /
+  `;reply=` options are rejected with a clear error. The options are on the M4 backlog.
+- **Adlists are assigned to groups. Clients are assigned to groups.** A client is blocked by a gravity entry only if the entry comes from an adlist in one of the client's groups. Unknown clients belong to the `default` group.
+- **Allowlist subscriptions ("antigravity").** An adlist can be of type `allow` (step 5 above).
+- **Blocking modes** (`NULL` is the default):
+
+  | Mode | A | AAAA | ANY | Other types |
+  |---|---|---|---|---|
+  | `NULL` | `0.0.0.0` | `::` | both records | NODATA |
+  | `IP` | arrival IPv4 | arrival IPv6 | both records | NODATA |
+  | `IP-NODATA-AAAA` | arrival IPv4 | NODATA | NODATA | NODATA |
+  | `NXDOMAIN` | NXDOMAIN | NXDOMAIN | NXDOMAIN | NXDOMAIN |
+  | `NODATA` | NODATA | NODATA | NODATA | NODATA |
+
+  "Arrival" is the address the query arrived on (`Request.local`), unless a fixed IPv4 or
+  IPv6 address is configured. A blocked reply always has RA=1 and AD=0. AA=1 only when it
+  holds address records. Address records have a TTL of 2 s (configurable). NXDOMAIN and NODATA
+  replies carry no SOA. When the query has EDNS, the reply carries an Extended DNS Error
+  (RFC 8914) with code 15 "Blocked" and the text `gravity`, `denylist`, `regex` or `special`.
+  The setting is `none` / `code` / `text`, default `text`.
+- **Special domains** are all on by default, and each can be switched off. Allow entries override them:
+  - `use-application-dns.net`, **A and AAAA only** → NXDOMAIN. This tells Firefox not to
+    switch to DoH on its own. Other types are forwarded.
+  - `mask.icloud.com` and `mask-h2.icloud.com` → NXDOMAIN (iCloud Private Relay).
+  - `resolver.arpa` and its subdomains → NODATA. This tells clients there is no Designated
+    Resolver (RFC 9462 §4).
+  - **Differs:**
+    - There's no `_esni.` rule. ESNI is obsolete, replaced by ECH.
+    - The `pi.hole` and hostname answers arrive with local records (M4).
+- **Rate limit:** 1000 queries per 60 s per client by default. Over the limit, queries get
+  **REFUSED over UDP and TCP**, never a silent drop. A limited client stays limited until it
+  spends a whole interval under the limit. Refused queries aren't logged.
 
 ---
 
@@ -291,7 +330,7 @@ Every milestone ends with a demo command and a benchmark entry in `bench/results
 |---|---|---|
 | Parsing | Read only the header + question, borrowing from the packet. Upstream answers are passed through as raw bytes with only the ID rewritten. Full parsing happens only on cache insert, and later in recursor/dnssec | Fully decoding every message costs allocations we rarely need |
 | Cache | Store the response wire bytes plus the offsets of every TTL field, and the CNAME targets for inspection | A hit is one memcpy, a 2-byte ID write and a few 4-byte TTL writes |
-| Blocklist | `gravity.bin` holds a sorted `[u64]` of xxh3 hashes of normalized domains, plus a parallel `[u16]` "adlist-set id" (struct-of-arrays). It's memory-mapped and checked with one binary search, since gravity is exact-match | 1M domains ≈ 10 MB, versus ~60–80 MB for `HashSet<String>`. Instant startup. False-match chance ≈ 5·10⁻¹⁴ per query |
+| Blocklist | `gravity.bin` holds a sorted `[u64]` of xxh3 hashes of normalized domains, plus a parallel `[u16]` "adlist-set id" (struct-of-arrays). It's memory-mapped. Exact entries take one binary search. ABP `\|\|d^` entries are hashed with a second seed, and they're looked up by walking the name's suffixes, only when the file contains any (header flag) | 1M domains ≈ 10 MB, versus ~60–80 MB for `HashSet<String>`. Instant startup. False-match chance ≈ 5·10⁻¹⁴ per query |
 | Reloads | A new policy snapshot is built off the hot path and published with `ArcSwap` | No locks per query and no downtime during gravity updates |
 | Runtime | One `current_thread` tokio runtime for DNS, upstream, API and DHCP. One SQLite writer thread. Gravity compiles on a capped blocking thread | One core is far more than a home LAN needs. Less memory and fewer context switches |
 | Sockets | Socket options via `socket2`. `IP_PKTINFO` / `IPV6_RECVPKTINFO`, so replies leave from the address the query arrived on. Later, `recvmmsg`/`sendmmsg` batching (Linux) | Correct on hosts with several addresses. Hands-on syscall-level tuning |
@@ -524,7 +563,7 @@ they are measured over USB Ethernet instead, and the report says so.
 
 | # | Decision | Applies in |
 |---|---|---|
-| D1 | Before `SPEC-policy.md` / `SPEC-gravity.md` are written, check these Pi-hole details against the FTL v6 source: the exact decision order; whether ABP-style `\|\|domain^` adlist entries are exact or subdomain matches; the NULL-mode answer for types other than A/AAAA; the full special-domains list; the rate-limit response (drop or REFUSED). Findings are recorded in `SPEC-policy.md` | before M2 |
+| D1 | **Done 2026-12-17.** Pi-hole FTL v6.9 checked: the decision order, ABP entries (subdomain match), the blocking modes, special domains, the rate-limit response (REFUSED) and the regex dialect. Findings are in [`docs/research/D1-ftl-v6.md`](docs/research/D1-ftl-v6.md), applied in §1.2, and carried into `SPEC-policy.md` | before M2 |
 | D2 | Default upstream: **Quad9** (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`) | M1 |
 | D3 | Query history is kept for **30 days** (configurable) | M4 |
 | D4 | API uses **plain HTTP** with a session token. No TLS (§10) | M5 |
@@ -534,5 +573,5 @@ they are measured over USB Ethernet instead, and the report says so.
 ### 13.2 Open: architecture
 
 Tracked in [`ARCHITECTURE.md` §11](ARCHITECTURE.md#11-open-architecture-questions) (A1–A8).
-A1–A3 are resolved (ADR-005, ADR-007, ADR-008), so nothing blocks M1 planning. A4–A8 are settled
-before the milestone each one blocks.
+A1–A3 are resolved (ADR-005, ADR-007, ADR-008). A4 (option c) and A7 (REFUSED) were decided at
+Gate G2. A5, A6 and A8 are settled before M4.

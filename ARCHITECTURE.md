@@ -182,13 +182,13 @@ flowchart TD
     rx["UDP datagram / TCP frame"] --> acl{"ACL: source in a local subnet<br/>or extra_networks?"}
     acl -- no --> refused["REFUSED"]
     acl -- yes --> rl{"rate limit OK?"}
-    rl -- no --> drop["drop (UDP) / REFUSED (TCP)"]
+    rl -- no --> refused
     rl -- yes --> parse["QueryView::parse<br/><i>header + question, no alloc</i>"]
     parse -- malformed --> formerr["FORMERR or drop"]
     parse --> decide{"policy.decide(client, qname, qtype)"}
 
     decide -- "allow-listed / not listed" --> cget{"cache.get"}
-    decide -- "blocked<br/>(deny · gravity · regex · special)" --> synth["synthesize<br/>0.0.0.0 / :: / NXDOMAIN / NODATA"]
+    decide -- "blocked<br/>(deny · gravity · regex · special)" --> synth["synthesize<br/>0.0.0.0 / :: / arrival IP / NXDOMAIN / NODATA<br/>+ EDE 15"]
     decide -- "local record / DHCP name" --> local["synthesize local answer"]
 
     cget -- hit --> patch["memcpy + patch ID & TTLs"]
@@ -205,7 +205,6 @@ flowchart TD
     refused --> tx
     tx --> ev["QueryEvent → query-log<br/>(try_send, never blocks)"]
     formerr --> ev
-    drop --> ev
 ```
 
 **Hot-path cost, target:**
@@ -282,21 +281,35 @@ offset         size      field
 ─────────────  ────────  ───────────────────────────────────────────────────
 0              8         magic "FNRGRAV\0"
 8              4         format version (u32 LE)
-12             4         hash algorithm id (1 = xxh3-64, fixed seed)
+12             4         hash algorithm id (1 = xxh3-64; seed A = exact, seed B = ABP suffix)
 16             8         N = number of entries (u64 LE)
 24             8         M = number of distinct adlist sets
-32             32        reserved (pads header to 64 B, cache-line aligned)
+32             4         flags (u32 LE): bit 0 = has suffix entries
+36             28        reserved (pads header to 64 B, cache-line aligned)
 64             8·N       hashes   [u64 LE], sorted ascending   ← binary search here
 64+8N          2·N       set_ids  [u16 LE], parallel to hashes  ← "which adlists?"
 …              M·W·8     set table: M bitsets of W u64 words (bit i = adlist i)
 …              8         xxh3 checksum of all bytes above
 ```
 
+**Two kinds of entry, one array** (D1):
+- A plain domain is hashed with seed A and matches only itself.
+- An ABP entry `||d^` (or `@@||d^` in an allow list) is hashed as `d` with seed B. It matches
+  `d` and every subdomain.
+
+**Allow lists (A4, option c):**
+- Allow adlists' entries go into the same file.
+- An adlist's type lives in the policy snapshot (`block_mask`, `allow_mask`), not in the file.
+
 **Lookup for `(client, qname)`:**
-1. Hash `qname`.
-2. Binary-search `hashes`. About 20 steps for 1M entries, and the top levels stay in CPU cache.
-3. Read `set_id`, then the set's bitset, then `AND` it with the client's enabled-adlists mask.
-4. If the result is non-zero, the domain is blocked.
+1. Hash `qname` with seed A, then binary-search `hashes`. About 20 steps for 1M entries, and
+   the top levels stay in CPU cache.
+2. Only if the suffix flag is set: for every suffix of `qname` (`qname` itself included), hash
+   it with seed B and binary-search again.
+3. For each hit, read `set_id`, then the set's bitset. OR the bitsets together into `bits`,
+   then `AND` with the client's enabled-adlists mask.
+4. If `bits & allow_mask ≠ 0`, an antigravity entry matched: forward (this beats gravity and
+   regex deny, not exact deny). Otherwise, if `bits & block_mask ≠ 0`, the domain is blocked.
 
 **Memory:**
 - 1M entries come to about 10 MB.
@@ -445,7 +458,7 @@ stateDiagram-v2
 | ADR | Decision | Decided in |
 |---|---|---|
 | 001 | [Single-thread runtime](docs/adr/001-single-thread-runtime.md): one `LocalRuntime` for all networking, `Rc<RefCell>` hot-path state, axum fits with `Send` API state | **Accepted.** M1.8 with [SPEC-dns-server](SPEC-dns-server.md) |
-| 002 | Gravity as hashed, sorted, memory-mapped struct-of-arrays file | M2 |
+| 002 | Gravity as hashed, sorted, memory-mapped struct-of-arrays file. Exact + ABP-suffix entries (two seeds), allow lists via snapshot masks (A4) | M2.2 |
 | 003 | Cache stores wire bytes + TTL offsets | M3 |
 | 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Accepted.** M1.3 with [SPEC-dns-wire](SPEC-dns-wire.md) |
 | 005 | [Resolver dispatch](docs/adr/005-resolver-dispatch.md): an enum in the daemon, a generic pipeline, no `dyn` | **Accepted.** M1 (trait), M8–M9 (variants) |
@@ -465,8 +478,8 @@ architectural) before the milestone it blocks.
 | A1 | ~~`dyn Resolve` vs native `async fn` in traits~~ **Resolved → [ADR-005](docs/adr/005-resolver-dispatch.md)**: an enum in the daemon, a generic pipeline | — |
 | A2 | ~~Which clients count as "LAN"~~ **Resolved → [ADR-007](docs/adr/007-client-access-local-subnets.md)**: directly connected subnets + `extra_networks`, lazy refresh | — |
 | A3 | ~~Merge key doesn't match the cache key~~ **Resolved → [ADR-008](docs/adr/008-shared-query-key.md)**: one shared `QueryKey` in dns-wire | — |
-| A4 | **Allowlist adlists ("antigravity") in `gravity.bin`.** ~~The ADR-002 layout only models block entries.~~ **Decided 2026-12-17 (option c, recorded in ADR-002):** no format change. Allow adlists' domains go into `gravity.bin` like block entries. The snapshot keeps `block_mask` and `allow_mask` over adlist ids: blocked iff `bits & client & block_mask ≠ 0` and `bits & client & allow_mask = 0`. Which lists an antigravity hit overrides follows D1 | M2 (ADR-002) |
+| A4 | **Allowlist adlists ("antigravity") in `gravity.bin`.** ~~The ADR-002 layout only models block entries.~~ **Decided 2026-12-17 (option c, recorded in ADR-002):** no format change. Allow adlists' domains go into `gravity.bin` like block entries. The snapshot keeps `block_mask` and `allow_mask` over adlist ids: blocked iff `bits & client & block_mask ≠ 0` and `bits & client & allow_mask = 0`. D1 confirmed: an antigravity hit overrides gravity and regex deny, not exact deny | M2 (ADR-002) |
 | A5 | **Group scoping for manual allow/deny entries** (exact + regex). In Pi-hole v6 these entries belong to groups; the spec only gives groups to adlists and clients | M4 |
 | A6 | **The query-log name table has no size limit.** The ring is bounded, but the table that stores each domain name once isn't. Needs a way to free names once no logged query refers to them (§7.1.4, 24 h RSS target) | M4 |
-| A7 | **Rate-limit response**: drop UDP / REFUSED TCP, or Pi-hole's behavior (checked as part of D1) | M4 |
+| A7 | ~~Rate-limit response~~ **Resolved by D1 (2026-12-17):** REFUSED over UDP and TCP, like Pi-hole. Fixed window per client; refused queries aren't logged (SPEC §1.2) | — |
 | A8 | **Local CNAME records**: in scope for Pi-hole parity? | M4 |

@@ -2,9 +2,9 @@
 
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
-> Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 in detail** and **M2–M4 as
-> an outline**. Each later milestone is broken into tasks once its gate (§6) has passed.
-> M5–M9 get planned after M4.
+> Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 (done) and M2 in detail**
+> (§10, after Gate G2 on 2026-12-17) and **M3–M4 as an outline**. Each later milestone is
+> broken into tasks once its gate (§9) has passed. M5–M9 get planned after M4.
 
 ## 1. Overview
 
@@ -151,7 +151,7 @@ spec task shown and doesn't need an answer now.
 | CI runners lack IPv6 loopback, or tests depend on the host's interfaces | Low | Tests use loopback only. IPv6 tests skip with a message if `::1` can't be bound. ACL tests inject the interface list |
 | Fuzzing needs nightly + cargo-fuzz, which aren't installed | Low | Prerequisite before M1.7 (§8) |
 | axum needs `Send` futures, but ADR-001 puts the API on the single `!Send` runtime thread | Med (M5) | Checked while writing ADR-001 (M1.8), so M5 doesn't force a redesign |
-| FTL v6 research (D1) changes §1.2 semantics | Med (M2) | Gate G2: research happens before SPEC-policy |
+| FTL v6 research (D1) changes §1.2 semantics | ~~Med (M2)~~ | **Happened and handled at Gate G2:** §1.2 rewritten, M2 replanned (§10) |
 | Pi access, Wi-Fi noise and cross-compile setup delay M3 numbers | Med (M3) | Gate G3. USB Ethernet fallback (SPEC §2) |
 
 ## 7. Open questions
@@ -181,8 +181,9 @@ are recorded in SPEC §3 and §8. Q4: Felix kept CI after discussing why it's ne
 
 **Needed at Gate G2 (answered 2026-12-17):** Felix approved Q7 and Q8 as proposed. Same day:
 A4 → option (c), no format change (ARCHITECTURE §11); the TCP pipelining fix (decision-log #33)
-becomes **M2's first task**; the M2 crate features are approved (SPEC §3). D1 runs next, and the
-M2 tasks are adjusted to its findings.
+becomes **M2's first task**; the M2 crate features are approved (SPEC §3). D1 was done the same
+day ([`docs/research/D1-ftl-v6.md`](../docs/research/D1-ftl-v6.md)), and Felix approved the
+seven decisions it raised (§10.1). **Gate G2 has passed.**
 
 7. **M2 demo source:** "a domain from a local list file returns `0.0.0.0`", but list parsing
    (`gravity`) comes in M4. Proposal: `blocklist` gets a builder that takes normalized domains,
@@ -205,16 +206,7 @@ Each milestone opens with a **gate**: the open decisions it depends on are resol
 recorded, then its tasks get the full Step-4 treatment in `todo.md`.
 
 ### M2 Sinkhole: blocklist → policy (global lists) → pipeline
-**Gate G2:** D1 (check Pi-hole FTL v6 semantics) done; A4 (allowlist adlists, "antigravity",
-in `gravity.bin`) decided in ADR-002; Q7, Q8 answered.
-
-Outline (about 13 tasks): TCP pipelining (decision-log #33, RFC 7766 §6.2.1.1) → D1 research → ADR-002 + `SPEC-blocklist` → blocklist writer
-(tmp + fsync + rename) → blocklist reader (mmap, header and checksum check, the one allowed
-`unsafe`) → blocklist property tests + lookup bench → `SPEC-policy` → dns-wire blocked-answer
-synthesis (NULL/NXDOMAIN/NODATA/IP, zero allocations) → policy: exact allow/deny + gravity +
-`decide()` order → policy: regex lists (`RegexSet`), special domains, blocking modes →
-`SPEC-pipeline` → `Pipeline<R: Resolve>` replaces `ForwardHandler` → daemon: list files +
-`ArcSwap` snapshot + demo test.
+**Gate G2: passed 2026-12-17.** The detailed plan is in §10, and the tasks are in `todo.md`.
 **Demo:** a domain from a local list file returns `0.0.0.0`.
 
 ### M3 Fast: cache → bench harness → first Pi deploy
@@ -230,8 +222,8 @@ run + `bench/results/<date>-M3.md`.
 **Demo:** cache hits make zero allocations. First Pi numbers recorded.
 
 ### M4 Pi-hole core: store → gravity ∥ query-log → policy+ → CNAME inspection, rate limit
-**Gate G4:** A5 (groups for manual allow/deny), A6 (size limit on the query-log name table),
-A7 (rate-limit response) and A8 (local CNAME records) resolved; D1 findings in SPEC-policy;
+**Gate G4:** A5 (groups for manual allow/deny), A6 (size limit on the query-log name table)
+and A8 (local CNAME records) resolved (A7 was settled by D1: REFUSED); D1 findings in SPEC-policy;
 ADR-006 (rustls + ring) written; SQLite schema reviewed **before** its first migration is
 committed.
 
@@ -243,10 +235,135 @@ Outline (about 18 tasks):
   batched flush, 30-day prune.
 - **policy:** groups/clients + adlist masks, local records, conditional-forwarding routes (`RouteId`).
 - **CNAME inspection.**
-- **Rate limit** (A7).
+- **Rate limit:** REFUSED over UDP and TCP, fixed window, not logged (SPEC §1.2).
+- **Carried over from D1:** the gravity parser accepts only `||d^` / `@@||d^` as ABP
+  syntax. ECS client identity (FTL's `dns.EDNS0ECS`) is a question for groups and clients.
+  `pi.hole` / hostname answers come with local records. Regex options (`;querytype=`,
+  `;invert`, `;reply=`) are on the backlog.
 - **End-to-end tests:** per-client blocking; query history survives a restart.
 
 **Demo:** gravity built from real adlists, per-client blocking, query history survives a restart.
 
 ### M5–M9
 Planned after M4 (api, cli, systemd/privilege drop, dhcp, encrypted upstream, recursor, dnssec).
+
+## 10. M2 plan (Gate G2 passed 2026-12-17)
+
+### 10.1 Gate G2 outcome (approved by Felix, 2026-12-17)
+
+- **Q7:** the M2 list source is plain list files named in the config (details in 3 below). M4's gravity replaces them.
+- **Q8:** `QueryEventSink` trait, no-op in M2.
+- **A4:** option (c).
+- **TCP pipelining** is the first M2 task.
+- **M2 crate features:** approved.
+- **D1** ([`docs/research/D1-ftl-v6.md`](../docs/research/D1-ftl-v6.md)) raised seven decisions:
+
+1. **ABP suffix entries** go into the same sorted array as exact entries. They're hashed with a
+   second xxh3 seed, and a header flag skips the suffix walk when there are none
+   (ARCHITECTURE §5.2).
+2. **The M2 list files** accept plain domains and `||d^` (`@@||d^` in allow files). One file is
+   one adlist.
+3. **All five blocking modes.** `IP` mode uses the arrival address, with an optional fixed
+   IPv4/IPv6 address.
+4. **Extended DNS Error** 15 "Blocked" with a text in blocked replies. Setting `none` / `code` /
+   `text`, default `text`.
+5. **Special domains:** add `resolver.arpa` (NODATA). No `_esni.` rule. The `pi.hole` and
+   hostname answers go to M4 local records.
+6. **Regex:** Rust `regex`, case-insensitive. Back-references and `;` options are rejected with
+   a clear error. The options go on the M4 backlog.
+7. **SPEC fixes:** SPEC §1.2 is rewritten to the verified behavior, A7 is resolved (REFUSED),
+   and the SPEC §7.2 blocklist row is corrected.
+
+### 10.2 Approach
+
+- **Same rules as M1** (§2): spec tasks before code, chunks of about 300 lines or fewer, risky
+  items first.
+- **Order:** TCP pipelining (carried over, independent), then the blocklist (it holds the only
+  `unsafe`), then blocked answers and policy, then pipeline and daemon.
+- **No store before M4.** Adlist files and the manual allow/deny/regex lists come from
+  `fenrir.toml` (Q7).
+- **Global lists only.** Every client gets every adlist (the client mask is all ones). Groups
+  come in M4.
+- **Snapshot.** The policy snapshot is built once at startup and published through `ArcSwap`.
+  Reloading (SIGHUP) is M5. `ArcSwap` is used now anyway, so M4's hot swap doesn't change the
+  hot path.
+- **Zero-allocation test.** The test for blocked answers waits for M3's counting allocator.
+  Synthesis writes only into the reused `out` buffer, so it's built for that test.
+
+### 10.3 Task list
+
+Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
+
+**Phase G: TCP pipelining**
+- [ ] M2.1 dns-server: concurrent pipelined TCP queries (decision-log #33)
+
+**Checkpoint G:** `dnsperf -m tcp` no longer shows head-of-line blocking → push.
+
+**Phase H: Blocklist**
+- [ ] M2.2 ADR-002 + `SPEC-blocklist.md`
+- [ ] M2.3 blocklist: builder + atomic writer
+- [ ] M2.4 blocklist: mmap reader + lookup ⚠ (the only `unsafe`)
+- [ ] M2.5 blocklist: property tests + lookup bench
+
+**Checkpoint H:** a 1M-entry `gravity.bin` builds, opens and answers correctly → push.
+
+**Phase I: Blocked answers + policy**
+- [ ] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
+- [ ] M2.7 dns-wire: blocked-answer synthesis
+- [ ] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
+- [ ] M2.9 policy: snapshot, exact lists, gravity and antigravity
+- [ ] M2.10 policy: regex allow/deny
+- [ ] M2.11 policy: special domains, blocking switch, reply selection
+
+**Checkpoint I:** `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is
+tested → push.
+
+**Phase J: Pipeline + daemon**
+- [ ] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
+- [ ] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
+- [ ] M2.14 daemon: list files → `gravity.bin` → snapshot → `ArcSwap` (M2 demo)
+- [ ] M2.15 M2 benchmark entry, demo, docs
+
+**Checkpoint J (M2 done):** a domain from a local list file returns `0.0.0.0` → push, then Gate G3.
+
+### 10.4 Dependency graph
+
+```
+M2.1                                                          ◆ G  (independent)
+
+M2.2 ── M2.3 ── M2.4 ── M2.5                                  ◆ H
+                  │
+M2.6 ──┬── M2.7 ── M2.8
+       └── M2.9 (+M2.4) ── M2.10 ── M2.11                    ◆ I
+M2.12 (+M2.6) ── M2.13 (+M2.8, M2.11) ── M2.14 ── M2.15     ◆ J
+```
+
+**Parallel work:** M2.1 is independent of everything else. After M2.6, the dns-wire track
+(M2.7–M2.8) and the policy track (M2.9–M2.11) don't depend on each other. The default is still
+serial, one chunk at a time.
+
+### 10.5 Decisions to settle in the M2 module specs
+
+Small, local decisions, each settled in the spec task shown. They don't need an answer now.
+
+| Spec | Decision |
+|---|---|
+| dns-server (M2.1) | Per-connection cap on concurrent queries (proposal: 16), and whether it's configurable. Mechanism: `JoinSet::spawn_local` or a select loop over in-flight futures (no new crate). Does the idle timeout pause while queries are in flight? What do EOF and a write error do to in-flight queries? |
+| blocklist (M2.2) | Seed values A/B. Max adlists (bitset width), and what happens past 65,535 distinct adlist sets. Verify the checksum on every open (a few ms for 10 MB), or only after writing? Missing file: empty set or error? Shape of the `lookup` result |
+| blocklist (M2.2) | Does the builder take already-normalized names (dns-wire `NameBuf` rules), or normalize them itself? |
+| policy (M2.6) | Keep `decide(client, …)` from ARCHITECTURE §7 with `client` unused until M4, or add the parameter in M4? Exact lists as `HashSet<NameBuf>` or as hashes in a sorted `Vec`? `IP` mode when the address family doesn't match (AAAA over IPv4): NODATA, or the same interface's other address from `getifaddrs`? |
+| policy (M2.6) | Limits on regex count and compiled size. Does one bad regex fail the snapshot build, or is it skipped with a warning (Pi-hole skips it)? |
+| dns-wire (M2.6) | Blocked answers for QCLASS ≠ IN. The OPT payload size in blocked replies. Where the reply-kind type lives (dns-wire, so that policy and pipeline share it) |
+| pipeline (M2.12) | Which `QueryEvent` fields M2 fills (there's no interning before M4). Where the EDNS fix-up of forwarded replies lives once `ForwardHandler` is gone |
+| daemon (M2.12) | Config shape for list sources (`[[blocking.adlists]] path + kind`, or two arrays). Data directory default for dev and for the Pi (`/var/lib/fenrir`). Missing list file: fail at startup or warn? Manual allow/deny/regex lists in `fenrir.toml` until M4's store |
+
+### 10.6 M2 risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Concurrency bugs in TCP pipelining: interleaved writes, replies lost on cancel, unbounded reading | Med | One writer per connection, a cap with backpressure, tests with a slow handler, 20 repeated runs (as in M1.18) |
+| The mapped file changes underneath (truncated or edited in place) → SIGBUS kills the daemon | Med | Replace only by rename, never write in place. Open read-only. Documented in the `// SAFETY:` comment and ADR-002. The daemon owns the data directory |
+| Rust `regex` handles some community Pi-hole regexes differently from POSIX ERE | Med | Reject what we can't support with a clear error. Test a corpus of widely used community regexes (M2.10) |
+| Blocked-answer details (AA, EDE, ANY, no SOA) drift from FTL | Low | Each row of SPEC §1.2 is a test. hickory parses every reply. The D1 doc pins FTL source lines |
+| Compiling 1M domains at startup is single-threaded and slows boot on the Pi | Low (M2) | Measured in M2.15 on the Mac. In M4, gravity compiles on a blocking thread and hot-swaps |
+| M2.1, M2.13 and M2.14 exceed the ~300-line limit | Med | Each of those tasks says where to split |
