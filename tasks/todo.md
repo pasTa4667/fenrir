@@ -101,7 +101,10 @@ additionals. ADR-004 is accepted. Checkpoint A still needs the push and hosted C
 
 ### - [ ] Checkpoint A: Foundation
 - [x] Gate passes, `cargo build --workspace` clean
-- [ ] `git push -u origin master`. CI green on Linux and macOS (pushed; Linux green, macOS was still queued when M1.4 started)
+- [ ] `git push -u origin master`. CI green on Linux and macOS
+      Pushed (340153c). Run 50073001858: Linux ✅. macOS was **cancelled** after 15 min queued:
+      "job was not acquired by Runner of type hosted" (GitHub macOS arm64 capacity), no step
+      ran. Needs a re-run, or it is covered by the Checkpoint B push.
 - [x] Felix has approved SPEC-dns-wire
 
 ## Phase B: dns-wire core
