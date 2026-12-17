@@ -23,13 +23,21 @@ pub(crate) enum Admission<'a> {
     Drop,
     /// Send the server-generated reply now in `out`.
     Reply,
+    /// Send the REFUSED in `out`, then close (TCP): the client is outside the ACL.
+    Refused,
     /// A well-formed query for the handler.
     Handle(QueryView<'a>),
 }
 
-/// Applies rules 1, 2, 5 and 6 of SPEC-dns-server §4. Writes a FORMERR or BADVERS into `out`
-/// when the answer is [`Admission::Reply`].
-pub(crate) fn admit<'a>(packet: &'a [u8], out: &mut Vec<u8>, stats: &Stats) -> Admission<'a> {
+/// Applies rules 1, 2, 3, 5 and 6 of SPEC-dns-server §4. Writes a FORMERR or BADVERS into
+/// `out` for [`Admission::Reply`], a REFUSED for [`Admission::Refused`]. `allowed` asks the
+/// ACL; it runs only for messages that pass rules 1 and 2.
+pub(crate) fn admit<'a>(
+    packet: &'a [u8],
+    out: &mut Vec<u8>,
+    stats: &Stats,
+    allowed: impl FnOnce() -> bool,
+) -> Admission<'a> {
     if packet.len() < HEADER_LEN || packet.len() > MAX_QUERY_LEN {
         bump(&stats.short_or_oversize);
         return Admission::Drop;
@@ -38,6 +46,17 @@ pub(crate) fn admit<'a>(packet: &'a [u8], out: &mut Vec<u8>, stats: &Stats) -> A
     if packet.get(QR_BYTE).is_some_and(|b| b & QR_BIT != 0) {
         bump(&stats.response_dropped);
         return Admission::Drop;
+    }
+    if !allowed() {
+        // Not an open resolver (ADR-007). REFUSED echoes only header + question (+ a minimal
+        // OPT if the query had a bigger one), never more than the query: no amplification.
+        return match QueryView::parse(packet) {
+            Ok(query) if write_error_response(&query, Rcode::Refused, out).is_ok() => {
+                bump(&stats.refused);
+                Admission::Refused
+            }
+            _ => Admission::Drop,
+        };
     }
     match QueryView::parse(packet) {
         // Only EDNS version 0 exists; a responder answers others with BADVERS and its own

@@ -4,7 +4,9 @@
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use fenrir_dns_server::{Server, ServerOptions, TcpListener, UdpListener};
+use fenrir_dns_server::{
+    ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
+};
 use fenrir_dns_wire::QueryKey;
 use fenrir_upstream::{Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError};
 use tokio::runtime::{Builder, LocalOptions};
@@ -72,7 +74,10 @@ impl Daemon {
             ..ServerOptions::default()
         };
         let handler = ForwardHandler::new(forwarder, config.server.max_udp_payload);
-        let server = Server::new(handler, options);
+        let extra = config.server.extra_networks.iter().map(|n| n.0).collect();
+        let acl = ClientAcl::new(extra, Box::new(SystemInterfaces))
+            .context("reading interface addresses for the client ACL")?;
+        let server = Server::with_acl(handler, options, acl);
         let (mut udp, mut tcp) = (Vec::new(), Vec::new());
         for &addr in &config.server.listen {
             let u = server

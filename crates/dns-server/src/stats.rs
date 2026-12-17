@@ -15,6 +15,8 @@ pub struct StatsSnapshot {
     pub response_dropped: u64,
     /// FORMERR replies sent for malformed queries.
     pub formerr: u64,
+    /// REFUSED replies sent to clients outside the ACL.
+    pub refused: u64,
     /// BADVERS replies sent for an unknown EDNS version.
     pub badvers: u64,
     /// UDP replies replaced by a truncated (TC=1) reply.
@@ -38,6 +40,7 @@ pub(crate) struct Stats {
     pub(crate) short_or_oversize: Cell<u64>,
     pub(crate) response_dropped: Cell<u64>,
     pub(crate) formerr: Cell<u64>,
+    pub(crate) refused: Cell<u64>,
     pub(crate) badvers: Cell<u64>,
     pub(crate) truncated: Cell<u64>,
     pub(crate) udp_overload: Cell<u64>,
@@ -60,6 +63,7 @@ impl Stats {
             short_or_oversize: self.short_or_oversize.get(),
             response_dropped: self.response_dropped.get(),
             formerr: self.formerr.get(),
+            refused: self.refused.get(),
             badvers: self.badvers.get(),
             truncated: self.truncated.get(),
             udp_overload: self.udp_overload.get(),

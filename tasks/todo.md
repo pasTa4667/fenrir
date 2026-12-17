@@ -717,24 +717,36 @@ loopback address can't show the send side).
 
 **Estimated scope:** M
 
-### - [ ] M1.21 Client ACL: answer only directly connected subnets (ADR-007)
+### - [x] M1.21 Client ACL: answer only directly connected subnets (ADR-007)
 
 **Description:** Fenrir must not be an open resolver (SPEC §10). Clients outside loopback,
 the host's own subnets and `extra_networks` get REFUSED. The subnet list is refreshed lazily.
 
 **Acceptance criteria:**
-- [ ] A pure `ClientAcl` with prefix math for v4 and v6 (netmask → prefix length) and `allows(IpAddr)`
-- [ ] Interface subnets come from `getifaddrs` (nix `net`). An unknown source triggers a
-      re-read at most once per 10 s (clock injected for tests)
-- [ ] Denied clients get REFUSED over UDP and TCP, and the handler is never called. The reply
+- [x] A pure `ClientAcl` with prefix math for v4 and v6 (netmask → prefix length) and `allows(IpAddr)`
+- [x] Interface subnets come from `getifaddrs` (nix `net`). An unknown source triggers a
+      re-read at most once per 10 s (tokio clock, paused in tests)
+- [x] Denied clients get REFUSED over UDP and TCP, and the handler is never called. The reply
       is never larger than the query
-- [ ] The daemon config has `server.extra_networks` (CIDR list)
+- [x] The daemon config has `server.extra_networks` (CIDR list)
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server acl`
-- [ ] `cargo test -p fenrir-dns-server --test acl`: an ACL built without loopback refuses a
+- [x] `cargo test -p fenrir-dns-server acl`
+- [x] `cargo test -p fenrir-dns-server --test acl`: an ACL built without loopback refuses a
       `127.0.0.1` client
-- [ ] Gate passes
+- [x] Gate passes
+
+**Implementation note:** `acl.rs`: `IpNet` (prefix math, `FromStr`), `InterfaceSource` +
+`SystemInterfaces` (nix `getifaddrs`; netmask → prefix, non-contiguous skipped, missing →
+host prefix), `ClientAcl` (loopback + extra + interfaces, `RefCell` list refreshed lazily
+≥ 10 s apart). `Server::new` uses `ClientAcl::system()` (secure default); `Server::with_acl`
+takes one. Rule 3 in `admit`: REFUSED if it parses (else drop), counted `refused`; UDP checks
+per datagram, TCP once per connection and closes after the REFUSED. `deny_loopback()` exists
+so tests can refuse a loopback client. Daemon: `server.extra_networks` (CIDR list). Tests: 6
+unit (`acl_*`, incl. refresh counting with a paused clock and a real `getifaddrs` read that
+must contain 127.0.0.1), 4 in `tests/acl.rs` (UDP REFUSED ≤ query size with/without OPT,
+malformed from a denied client gets nothing, TCP REFUSED then close, extra networks allowed).
+Checked on this Mac: `getifaddrs` gives real prefixes (`192.168.0.230/24`, IPv6 `/64`).
 
 **Dependencies:** M1.6, M1.9, M1.18
 

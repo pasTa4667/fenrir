@@ -91,10 +91,13 @@ impl<H: Handler + 'static> TcpListener<H> {
         let _ = stream.set_nodelay(true);
         // An accepted stream's local address is the address the client connected to.
         let local = stream.local_addr().map_or(self.local_addr.ip(), |a| a.ip());
+        // A connection's client can't change: ask the ACL once (SPEC-dns-server §8).
+        let allowed = shared.acl.allows(client.ip());
         let connection = Connection {
             shared: Rc::clone(shared),
             client,
             local,
+            allowed,
         };
         tokio::task::spawn_local(connection.run(stream, slot));
     }
@@ -104,6 +107,8 @@ impl<H: Handler + 'static> TcpListener<H> {
 enum Next {
     /// Send the reply in `out`, then read the next frame.
     Send,
+    /// Send the reply in `out`, then close.
+    SendAndClose,
     /// Send nothing, read the next frame.
     Skip,
     /// Close the connection.
@@ -114,6 +119,7 @@ struct Connection<H> {
     shared: Rc<Shared<H>>,
     client: SocketAddr,
     local: IpAddr,
+    allowed: bool,
 }
 
 impl<H: Handler> Connection<H> {
@@ -139,10 +145,11 @@ impl<H: Handler> Connection<H> {
                 }
                 Ok(Ok(_)) => {}
             }
-            match self.answer(&frame, &mut out).await {
+            let next = self.answer(&frame, &mut out).await;
+            match next {
                 Next::Close => return,
                 Next::Skip => continue,
-                Next::Send => {}
+                Next::Send | Next::SendAndClose => {}
             }
             let Ok(len) = u16::try_from(out.len()) else {
                 return;
@@ -160,6 +167,7 @@ impl<H: Handler> Connection<H> {
                     debug!(%error, client = %self.client, "TCP write failed");
                     return;
                 }
+                Ok(Ok(())) if matches!(next, Next::SendAndClose) => return,
                 Ok(Ok(())) => {}
             }
         }
@@ -168,9 +176,10 @@ impl<H: Handler> Connection<H> {
     /// Applies the message rules (SPEC-dns-server §4) and asks the handler.
     async fn answer(&self, frame: &[u8], out: &mut Vec<u8>) -> Next {
         let stats = &self.shared.stats;
-        let query = match admit(frame, out, stats) {
+        let query = match admit(frame, out, stats, || self.allowed) {
             Admission::Drop => return Next::Close,
             Admission::Reply => return Next::Send,
+            Admission::Refused => return Next::SendAndClose,
             Admission::Handle(query) => query,
         };
         trace!(client = %self.client, qname = query.qname().as_str(), "TCP query");

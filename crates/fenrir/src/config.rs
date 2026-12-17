@@ -7,6 +7,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
+use fenrir_dns_server::IpNet;
 use serde::Deserialize;
 
 /// The whole config file.
@@ -35,6 +36,9 @@ pub struct ServerConfig {
     pub tcp_idle_timeout_ms: u64,
     /// Largest UDP reply in bytes, 512..=4096.
     pub max_udp_payload: u16,
+    /// Networks answered besides loopback and the host's own subnets (ADR-007), e.g. a
+    /// VPN whose interface has a /32.
+    pub extra_networks: Vec<Network>,
 }
 
 impl Default for ServerConfig {
@@ -48,6 +52,7 @@ impl Default for ServerConfig {
             tcp_connections: 64,
             tcp_idle_timeout_ms: 10_000,
             max_udp_payload: 1232,
+            extra_networks: Vec::new(),
         }
     }
 }
@@ -94,6 +99,21 @@ impl UpstreamConfig {
     /// `total_deadline_ms` as a duration.
     pub fn total_deadline(&self) -> Duration {
         Duration::from_millis(self.total_deadline_ms)
+    }
+}
+
+/// A CIDR prefix from the config, e.g. `"10.8.0.0/24"`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub struct Network(pub IpNet);
+
+impl TryFrom<String> for Network {
+    type Error = String;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        s.parse()
+            .map(Self)
+            .map_err(|e| format!("invalid network {s:?}: {e}"))
     }
 }
 
@@ -209,6 +229,7 @@ mod tests {
         assert_eq!(c.server.max_udp_payload, 1232);
         assert_eq!(c.server.tcp_connections, 64);
         assert_eq!(c.server.tcp_idle_timeout(), Duration::from_secs(10));
+        assert!(c.server.extra_networks.is_empty());
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -230,6 +251,7 @@ mod tests {
             max_udp_payload = 4096
             tcp_connections = 2
             tcp_idle_timeout_ms = 300
+            extra_networks = ["10.8.0.0/24", "fd00::/8"]
             [upstream]
             servers = ["192.0.2.1", "192.0.2.2:5353", "[2001:db8::1]:54"]
             attempt_timeout_ms = 10
@@ -245,6 +267,13 @@ mod tests {
         assert_eq!(c.server.max_udp_payload, 4096);
         assert_eq!(c.server.tcp_connections, 2);
         assert_eq!(c.server.tcp_idle_timeout(), Duration::from_millis(300));
+        let nets: Vec<String> = c
+            .server
+            .extra_networks
+            .iter()
+            .map(|n| n.0.to_string())
+            .collect();
+        assert_eq!(nets, ["10.8.0.0/24", "fd00::/8"]);
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -269,6 +298,10 @@ mod tests {
             ("[server]\nudp_in_flight = 0", "server.udp_in_flight"),
             ("[server]\nmax_udp_payload = 511", "server.max_udp_payload"),
             ("[server]\ntcp_connections = 0", "server.tcp_connections"),
+            (
+                "[server]\nextra_networks = [\"10.0.0.0\"]",
+                "invalid network",
+            ),
             (
                 "[server]\ntcp_idle_timeout_ms = 0",
                 "server.tcp_idle_timeout_ms",

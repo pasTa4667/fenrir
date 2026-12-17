@@ -17,6 +17,8 @@ tracing.workspace = true
 [dev-dependencies]
 fenrir-testkit.workspace = true
 hickory-proto.workspace = true
+# `test-util` for `tokio::time::pause` in the ACL refresh tests; tests only.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

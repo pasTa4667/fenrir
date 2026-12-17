@@ -86,7 +86,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 
 ### Phase E: Hardening (rest of M1 scope)
 - [x] M1.20 Reply from the arrival address (`IP_PKTINFO` / `IPV6_RECVPKTINFO`) ⚠ risk
-- [ ] M1.21 Client ACL: answer only directly connected subnets (ADR-007)
+- [x] M1.21 Client ACL: answer only directly connected subnets (ADR-007)
 - [ ] M1.22 upstream: multiple upstreams, failover, health
 - [ ] M1.23 upstream: coalesce identical in-flight queries (ADR-008)
 

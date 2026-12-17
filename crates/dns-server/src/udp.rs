@@ -90,10 +90,11 @@ impl<H: Handler + 'static> UdpListener<H> {
     ) {
         let stats = &self.shared.stats;
         bump(&stats.udp_received);
-        match admit(packet, reply, stats) {
+        let allowed = || self.shared.acl.allows(client.ip());
+        match admit(packet, reply, stats, allowed) {
             Admission::Drop => trace!(%client, "dropped"),
             // Never wait here: if the socket buffer is full, this reply is dropped.
-            Admission::Reply => {
+            Admission::Reply | Admission::Refused => {
                 if let Err(error) = pktinfo::try_send(&self.socket, reply, client, arrival) {
                     bump(&stats.io_errors);
                     debug!(%error, %client, "UDP send failed");

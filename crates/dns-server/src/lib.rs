@@ -19,6 +19,7 @@
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
 
+mod acl;
 mod admit;
 mod pktinfo;
 mod stats;
@@ -33,6 +34,7 @@ use std::time::Duration;
 
 use fenrir_dns_wire::QueryView;
 
+pub use acl::{ClientAcl, InterfaceSource, InvalidIpNet, IpNet, SystemInterfaces};
 pub use stats::StatsSnapshot;
 pub use tcp::TcpListener;
 pub use udp::UdpListener;
@@ -124,6 +126,7 @@ impl Default for ServerOptions {
 struct Shared<H> {
     handler: H,
     options: ServerOptions,
+    acl: ClientAcl,
     stats: Stats,
     udp_in_flight: Rc<Cell<usize>>,
     tcp_connections: Rc<Cell<usize>>,
@@ -136,12 +139,19 @@ pub struct Server<H> {
 }
 
 impl<H: Handler + 'static> Server<H> {
-    /// Creates a server; nothing is bound yet.
+    /// Creates a server with the default ACL: loopback and the host's own subnets
+    /// ([`ClientAcl::system`]). Nothing is bound yet.
     pub fn new(handler: H, options: ServerOptions) -> Self {
+        Self::with_acl(handler, options, ClientAcl::system())
+    }
+
+    /// Creates a server that answers only the clients `acl` allows (ADR-007).
+    pub fn with_acl(handler: H, options: ServerOptions, acl: ClientAcl) -> Self {
         Self {
             shared: Rc::new(Shared {
                 handler,
                 options,
+                acl,
                 stats: Stats::default(),
                 udp_in_flight: Rc::new(Cell::new(0)),
                 tcp_connections: Rc::new(Cell::new(0)),
