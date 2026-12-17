@@ -45,20 +45,26 @@ SPEC §3, §5 and §8 as config, and make the repository's first commits.
 
 **Estimated scope:** S
 
-### - [ ] M1.2 CI workflow
+### - [x] M1.2 CI workflow
 
 **Description:** GitHub Actions runs the gate on Linux and macOS (D5). Linux CI also covers
 the `cfg(target_os = "linux")` paths that the Mac can't run.
 
 **Acceptance criteria:**
-- [ ] `.github/workflows/ci.yml` triggers on push and pull_request
-- [ ] Matrix `ubuntu-latest` + `macos-latest`. Toolchain comes from `rust-toolchain.toml`.
+- [x] `.github/workflows/ci.yml` triggers on push and pull_request
+- [x] Matrix `ubuntu-latest` + `macos-latest`. Toolchain comes from `rust-toolchain.toml`.
       Steps: fmt check, clippy `-D warnings`, test `--workspace --all-features`, with a cargo cache
-- [ ] No step needs secrets or internet beyond fetching crates
+- [x] No step needs secrets or internet beyond fetching crates
 
 **Verification:**
-- [ ] Gate passes locally
+- [x] Gate passes locally
 - [ ] At Checkpoint A: the first push shows CI green on both OSes
+
+**Implementation note:** Local fmt, clippy, test and build pass (the bootstrap has zero tests).
+Workflow syntax/structure checked locally; hosted Linux/macOS execution remains a Checkpoint A
+check, not a claimed result. Runner setup also downloads the pinned Rust toolchain/actions;
+there are no external-service tests or repository secrets. `rustup show active-toolchain`
+loads the channel and components directly from `rust-toolchain.toml` before cache selection.
 
 **Dependencies:** M1.1 (needs answer to plan Q4)
 
