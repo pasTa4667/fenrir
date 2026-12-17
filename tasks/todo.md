@@ -443,26 +443,34 @@ drop, systemd.
 
 **Estimated scope:** XS (docs)
 
-### - [ ] M1.14 daemon: `fenrir serve` wiring, minimal forwarder
+### - [x] M1.14 daemon: `fenrir serve` wiring, minimal forwarder
 
 **Description:** Connects the listener to the forwarder. This is the walking skeleton: a real
 `dig` gets a real answer.
 
 **Acceptance criteria:**
-- [ ] `fenrir serve --config <path>` loads TOML (`deny_unknown_fields`). Errors carry
+- [x] `fenrir serve --config <path>` loads TOML (`deny_unknown_fields`). Errors carry
       `anyhow` context. Tracing is initialized
-- [ ] A `LocalRuntime` (ADR-001) runs the UDP listener with `ForwardHandler`:
+- [x] A `LocalRuntime` (ADR-001) runs the UDP listener with `ForwardHandler`:
       parse → key → `resolve` → `patch_id` + `restore_question_case`. Error cases follow
       SPEC-daemon's table. Ctrl-C exits cleanly
-- [ ] `deploy/fenrir.dev.toml` exists: `127.0.0.1:1053`, Quad9 (D2)
-- [ ] End-to-end test (daemon in-process, ephemeral port, `FakeUpstream`): the answer carries
+- [x] `deploy/fenrir.dev.toml` exists: `127.0.0.1:1053`, Quad9 (D2)
+- [x] End-to-end test (daemon in-process, ephemeral port, `FakeUpstream`): the answer carries
       the client's ID; a silent upstream gives SERVFAIL; a garbage packet gives FORMERR or a drop
 
 **Verification:**
-- [ ] `cargo test -p fenrir --test forward_udp`
-- [ ] Gate passes
-- [ ] Manual: `cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml`, then
+- [x] `cargo test -p fenrir --test forward_udp`
+- [x] Gate passes
+- [x] Manual: `cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml`, then
       `dig @127.0.0.1 -p 1053 example.com A` returns NOERROR with an answer
+
+**Implementation note:** Two commits: config + `ForwardHandler` (10 unit tests, handler rows
+mutation-checked), then wiring. `crates/fenrir` is lib + bin: `Daemon::bind`/`run` (listeners in
+a `JoinSet`, so dropping `run` stops them) and `serve` (`LocalRuntime`, SIGINT/SIGTERM).
+`UpstreamTransport { Udp }` per ADR-005. `tests/forward_udp.rs`: 5 tests (ID + case, SERVFAIL on
+a silent upstream with 50/150 ms timeouts, FORMERR/drop, NOTIMP, bind error names the address).
+Manual: `dig @127.0.0.1 -p 1053 example.com A` → NOERROR with 2 A records via Quad9 (34 ms);
+`ExAmPlE.CoM AAAA` keeps the client's case; Ctrl-C logs "shutting down" and exits.
 
 **Dependencies:** M1.6, M1.9, M1.12, M1.13
 
@@ -472,9 +480,9 @@ drop, systemd.
 **Estimated scope:** M
 
 ### - [ ] Checkpoint C: Walking skeleton
-- [ ] Gate passes
-- [ ] `dig @127.0.0.1 -p 1053 example.com` is answered via Quad9 over UDP
-- [ ] Felix has reviewed → push, CI green
+- [x] Gate passes
+- [x] `dig @127.0.0.1 -p 1053 example.com` is answered via Quad9 over UDP
+- [ ] Felix has reviewed → push, CI green (not pushed: left for Felix, decision log #2)
 
 ## Phase D: EDNS0 + TCP (completes the M1 demo)
 

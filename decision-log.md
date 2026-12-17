@@ -18,3 +18,5 @@ Each entry: what was decided, why, and where it lives. Newest last.
 | 10 | M1.13 | **SPEC-daemon.md written and used without your approval** (its §9 lists 5 decisions): config keys/defaults with millisecond durations; behavior table (NOTIMP for opcode ≠ 0, REFUSED for TSIG/SIG(0)-signed queries and AXFR/IXFR, SERVFAIL on every resolve error, all else forwarded); `crates/fenrir` as lib + bin; SIGTERM = SIGINT. Please review it first. | SPEC-daemon.md |
 | 11 | M1.13 | New dns-wire API `QueryView::is_signed()` (set by the M1.15 RR walk) so the daemon can refuse signed queries, as SPEC-dns-wire §5 required ("settle their daemon response in SPEC-daemon"). Added to SPEC-dns-wire §3/§4. | SPEC-dns-wire.md |
 | 12 | M1.13 | The reply's RD bit is the upstream's (always 1), not the client's: copying it would need another wire edit for a cosmetic difference. | SPEC-daemon §5 |
+| 13 | M1.14 | M1.14 split into two commits (config + handler, then wiring + e2e) to keep chunks reviewable. | git log |
+| 14 | M1.14 | `deploy/fenrir.dev.toml` uses `log.level = "debug"` and the full Quad9 trio. | deploy/fenrir.dev.toml |

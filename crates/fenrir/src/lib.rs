@@ -7,7 +7,9 @@
 //! `fenrir-upstream`.
 
 pub mod config;
+mod daemon;
 mod handler;
 
 pub use config::Config;
+pub use daemon::{Daemon, Resolver, UpstreamTransport, serve};
 pub use handler::ForwardHandler;
