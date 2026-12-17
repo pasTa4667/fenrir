@@ -4,6 +4,10 @@ Decisions taken without asking during the autonomous M1 run (`/build auto`, 2026
 Felix asked for them to be logged here instead of stopping, for review after M1.
 Each entry: what was decided, why, and where it lives. Newest last.
 
+**Approved by Felix on 2026-12-17:** every entry below and checkpoints C–F. Still open:
+the push and hosted CI, and the TCP pipelining proposal in #33 (approved as a direction, not
+implemented).
+
 | # | Task | Decision | Why / where |
 |---|---|---|---|
 | 1 | M1.10 | Felix's "I approve the current outstanding decisions" is recorded as approval of SPEC-upstream §11 (1–9), plus the matching ARCHITECTURE §7 and SPEC-dns-wire §5 edits. | Commit `docs(upstream): …` |

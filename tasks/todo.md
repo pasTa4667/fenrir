@@ -432,10 +432,10 @@ drop, systemd.
 **Acceptance criteria:**
 - [x] TOML schema with defaults: `[server]` listen addresses + limits, `[upstream]` servers + timeouts
 - [x] Behavior table: parse error → FORMERR or drop; opcode ≠ QUERY → NOTIMP; resolve error → SERVFAIL
-- [ ] Felix approves (pending: written in the autonomous run, see `decision-log.md`)
+- [x] Felix approves (approved 2026-12-17 with the M1 review)
 
 **Verification:**
-- [ ] Manual: Felix's review (pending)
+- [x] Manual: Felix's review
 
 **Dependencies:** M1.8, M1.10
 
@@ -479,10 +479,10 @@ Manual: `dig @127.0.0.1 -p 1053 example.com A` → NOERROR with 2 A records via 
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint C: Walking skeleton
+### - [x] Checkpoint C: Walking skeleton
 - [x] Gate passes
 - [x] `dig @127.0.0.1 -p 1053 example.com` is answered via Quad9 over UDP
-- [ ] Felix has reviewed → push, CI green (not pushed: left for Felix, decision log #2)
+- [x] Felix has reviewed (approved 2026-12-17). Push and hosted CI still pending
 
 ## Phase D: EDNS0 + TCP (completes the M1 demo)
 
@@ -672,11 +672,11 @@ upstream sees UDP→TCP twice). Manual (Checkpoint D): `dig`, `dig +tcp … AAAA
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint D: M1 demo
+### - [x] Checkpoint D: M1 demo
 - [x] Gate passes
 - [x] `dig @127.0.0.1 -p 1053 example.com` and `dig @127.0.0.1 -p 1053 +tcp example.com AAAA` are both answered
 - [x] A large answer works: `dig @127.0.0.1 -p 1053 +bufsize=512 google.com TXT` → TC → TCP
-- [ ] Felix has reviewed → push, CI green (not pushed: left for Felix, decision log #2)
+- [x] Felix has reviewed (approved 2026-12-17). Push and hosted CI still pending
 
 ## Phase E: Hardening (rest of M1 scope)
 
@@ -830,13 +830,13 @@ limits, the 1,025th key) + an e2e test (5 clients, mixed case and IDs → 1 upst
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint E: Hardening
+### - [x] Checkpoint E: Hardening
 - [x] Gate passes on macOS. CI (Linux + macOS) green after the push (not pushed; the full
       gate — fmt, clippy, tests incl. the Linux-only `127.0.0.2` test — passes in Docker
       `rust:1.97-slim` on Linux)
 - [x] Every M1 responsibility of dns-wire, dns-server and upstream in SPEC §6 is implemented
       and tested. Per-client rate limiting is M4
-- [ ] Felix has reviewed
+- [x] Felix has reviewed (approved 2026-12-17)
 
 ## Phase F: Close M1
 
@@ -887,7 +887,7 @@ parse + key 27.1 ns (`www.example.com A`), 27.7 ns with OPT, 57.0 ns for a 64-by
 
 **Verification:**
 - [x] Gate passes
-- [ ] Manual: Felix runs the demo script (the agent ran every step; Felix's run pending)
+- [x] Manual: Felix runs the demo script (the agent ran every step; Felix approved M1)
 
 **Implementation note:** `bench/queries/m1-popular.txt` (30 names) and
 `bench/results/2026-12-17-M1.md`: criterion 27 ns parse + key; dnsperf UDP 3,000/3,000 at
@@ -905,11 +905,11 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint F: M1 done
+### - [x] Checkpoint F: M1 done
 - [x] The §6.1 M1 demo passes: answered via upstream over UDP **and** TCP
 - [x] Gate passes. CI green. Every M1 fuzz target ran 10 min clean (CI: Linux verified in
       Docker; hosted CI needs the push)
-- [ ] Felix has approved → push. Then start Gate G2
+- [x] Felix has approved (2026-12-17). Push pending; then start Gate G2
 
 ---
 

@@ -1,7 +1,7 @@
 # Module spec: daemon (M1 scope)
 
-> **Written during the autonomous M1 run (M1.13); Felix's review is pending.** Its
-> decisions are listed in §9 and in `decision-log.md`.
+> **Approved by Felix (2026-12-17, with the M1 review).** Written during the autonomous
+> M1 run (M1.13); its decisions are listed in §9 and in `decision-log.md`.
 > Lives in `crates/fenrir` (binary + library for end-to-end tests). Implements SPEC §6
 > (daemon row); ADR-001, ADR-005. Signatures below are contracts, not code to add ahead of
 > its task.
@@ -138,7 +138,7 @@ Startup logs the config path, every bound address and the upstreams at `info!`.
 - **Manual:** `cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml`, then
   `dig @127.0.0.1 -p 1053 example.com A`.
 
-## 9. Decisions (autonomous run, review pending)
+## 9. Decisions (approved)
 
 1. Config keys and defaults as in §3; durations in milliseconds; upstream `"ip"` defaults
    to port 53.
