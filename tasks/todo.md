@@ -72,7 +72,7 @@ loads the channel and components directly from `rust-toolchain.toml` before cach
 
 **Estimated scope:** XS
 
-### - [ ] M1.3 `SPEC-dns-wire.md` + ADR-004
+### - [x] M1.3 `SPEC-dns-wire.md` + ADR-004
 
 **Description:** Module spec for dns-wire: the M1 scope in full, plus the later M2/M3 parts
 marked as such. Settles the dns-wire rows of plan §5. ADR-004 records the decision for a
@@ -84,15 +84,14 @@ hand-written hot-path parser, with hickory-proto for record types and as the tes
       `restore_question_case`, `strip_opt`
 - [x] Test plan: unit tests per error variant, differential tests vs hickory-proto, fuzz targets
 - [x] `docs/adr/004-hand-written-hot-path-parser.md` written. ARCHITECTURE §10 links to it
-- [ ] Felix approves the spec
+- [x] Felix approves the spec
 
 **Verification:**
-- [ ] Manual: Felix's review. The spec answers every dns-wire row in plan §5
+- [x] Manual: Felix's review. The spec answers every dns-wire row in plan §5
 
-**Review stop:** Draft ready; M1.3 is not complete and M1.4 must not start yet. Review the
-restricted dotted-ASCII names, the M1.4 reserved-label error refinement, and safe removal
-of OPT plus following additionals. ADR-004 is proposed, not accepted. No push yet: the
-Checkpoint A spec-approval gate remains open.
+**Approval:** Felix explicitly approved the draft, including restricted dotted-ASCII
+names, the M1.4 reserved-label error refinement, and removal of OPT plus following
+additionals. ADR-004 is accepted. Checkpoint A still needs the push and hosted CI green.
 
 **Dependencies:** M1.1
 
@@ -103,7 +102,7 @@ Checkpoint A spec-approval gate remains open.
 ### - [ ] Checkpoint A: Foundation
 - [x] Gate passes, `cargo build --workspace` clean
 - [ ] `git push -u origin master`. CI green on Linux and macOS
-- [ ] Felix has approved SPEC-dns-wire
+- [x] Felix has approved SPEC-dns-wire
 
 ## Phase B: dns-wire core
 
@@ -117,7 +116,8 @@ cleanly, never loop and never panic.
 - [ ] Parses uncompressed and compressed names. The root name gives an empty name. The returned
       offset is the end of the name at its *original* position, not after a pointer target
 - [ ] Rejects, each with its own `NameError` variant:
-      - label > 63 bytes or name > 255 bytes
+      - expanded wire name > 255 bytes (ordinary labels have six length bits; encodings
+        with bit 6/7 set are reserved label types or pointers, per approved SPEC-dns-wire §2)
       - pointer that doesn't point strictly backward, or too many pointer jumps
       - reserved label types (`0x40`/`0x80`)
       - truncated packet

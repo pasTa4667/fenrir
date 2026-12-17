@@ -52,7 +52,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 ### Phase A: Foundation
 - [x] M1.1 Repo bootstrap: workspace, lints, toolchain, first commits
 - [x] M1.2 CI workflow (GitHub Actions, Linux + macOS; hosted run pending Checkpoint A)
-- [ ] M1.3 `SPEC-dns-wire.md` + ADR-004 (hand-written hot-path parser)
+- [x] M1.3 `SPEC-dns-wire.md` + ADR-004 (hand-written hot-path parser; Felix approved)
 
 **Checkpoint A:** workspace builds clean → first push → CI green on both OSes.
 

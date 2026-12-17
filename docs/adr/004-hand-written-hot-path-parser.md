@@ -1,6 +1,6 @@
 # ADR-004: Hand-written DNS hot-path parser
 
-- **Status:** Proposed — awaiting Felix's M1.3 review
+- **Status:** Accepted — Felix approved M1.3
 - **Date:** 2026-12-17
 - **Milestone:** M1 (dns-wire); extended in M2–M3
 
@@ -18,7 +18,7 @@ Implement bounded, iterative header/question/name parsing and minimal writers in
 `dns-wire`, with caller-owned output buffers. Preserve response wire bytes wherever
 possible; never relocate opaque RDATA without repairing compression pointers.
 [`SPEC-dns-wire.md`](../../SPEC-dns-wire.md) defines signatures, errors, staged EDNS work
-and the proposed restricted dotted-name/OPT-removal policies for review.
+and the approved restricted dotted-name/OPT-removal policies.
 
 Use hickory-proto for record types and non-hot-path construction when needed, and as a
 dev-only differential oracle initially. Do not use its server/resolver/client crates.
@@ -36,5 +36,5 @@ We own parser correctness. Every error needs a unit test; differential tests cla
 intentional restrictions rather than masking disagreements, and fuzzing checks hostile
 bytes. Bounds and pointer-jump limits are mandatory, not performance trade-offs.
 Zero-allocation and speed claims require allocation checks/benchmarks, not this design.
-The proposed name representation rejects some legal DNS names; accepting arbitrary
+The approved name representation rejects some legal DNS names; accepting arbitrary
 binary labels later requires a representation decision before changing code.

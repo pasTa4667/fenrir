@@ -1,6 +1,6 @@
 # Module spec: dns-wire
 
-> **Draft for Felix's review (M1.3); not approved for implementation.**
+> **Approved by Felix (M1.3).**
 > Package `fenrir-dns-wire`, `crates/dns-wire`. Implements SPEC §6; ADR-004 and ADR-008.
 > Signatures below are contracts, not code to add ahead of its task.
 
@@ -35,7 +35,7 @@ pub enum NameError {
 }
 ```
 
-Proposed layout: lowercase **dotted ASCII**, no final dot; root is the empty string.
+Approved layout: lowercase **dotted ASCII**, no final dot; root is the empty string.
 Only ASCII A–Z fold to a–z (RFC 4343 §§2–3). Equality/hash use only the occupied bytes,
 not uninitialized/unused storage. Storage is initialized; cloning never allocates.
 Reject literal `.` or `\` inside a label, and bytes outside `0x21..=0x7e`.
@@ -186,7 +186,7 @@ It validates the question, not all response RDATA; transport separately checks s
 IP/port (RFC 5452 §9.1). A short TC reply can match and trigger TCP before an RR walk.
 
 `strip_opt` first validates the complete header/question/RR envelopes and OPT rules;
-returns false unchanged if absent. **Proposed safe M1 policy:** truncate at OPT's start
+returns false unchanged if absent. **Approved M1 policy:** truncate at OPT's start
 and remove that OPT plus any following additional RRs; ARCOUNT becomes the number before
 OPT. Never shift remaining wire bytes: opaque RDATA may contain compression pointers.
 Answer/authority and preceding additional records stay byte-for-byte, apart from ARCOUNT.
@@ -194,7 +194,7 @@ This accepts OPT anywhere (RFC 6891 §6.1.1), at the cost of discarding optional
 additional data. Signed transactions (TSIG/SIG(0)) cannot use this rewriting path and
 must be rejected before forwarding; settle their daemon response in SPEC-daemon.
 Removing only a middle OPT while retaining all later records needs safe re-encoding,
-not `Vec::drain`. That extra machinery is not proposed for M1.
+not `Vec::drain`. That extra machinery is out of scope for M1.
 
 ## 6. Verification and review gate
 
@@ -216,7 +216,7 @@ not `Vec::drain`. That extra machinery is not proposed for M1.
   60-second core smoke (M1.7), 600 seconds each before M1 closes (M1.24). Criterion:
   `QueryView::parse` + `key`. Default tests are hermetic; no live DNS lookups.
 
-**Felix's approval is required before M1.4.** Review especially the restricted dotted-name
+**Approval recorded:** Felix explicitly approved M1.3, including the restricted dotted-name
 representation, the reserved-label error refinement, and dropping post-OPT additionals.
-M1.3 remains pending until approved. Checkpoint A also needs the first push and hosted
-Linux/macOS CI green; no push is implied by approval of this draft's existence.
+M1.3 is complete. Checkpoint A additionally requires the first push and hosted Linux/macOS
+CI green before Phase B begins.
