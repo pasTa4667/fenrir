@@ -274,7 +274,7 @@ sequenceDiagram
     Note over Sn: in-flight queries finish on the old snapshot.<br/>Old mmap is freed when its last Arc drops<br/>(the renamed-over inode stays valid until then).
 ```
 
-### 5.2 `gravity.bin` layout (proposed ADR-002)
+### 5.2 `gravity.bin` layout ([ADR-002](docs/adr/002-gravity-file.md), exact format in [SPEC-blocklist](SPEC-blocklist.md) §3)
 
 ```
 offset         size      field
@@ -285,9 +285,11 @@ offset         size      field
 16             8         N = number of entries (u64 LE)
 24             8         M = number of distinct adlist sets
 32             4         flags (u32 LE): bit 0 = has suffix entries
-36             28        reserved (pads header to 64 B, cache-line aligned)
+36             4         W = u64 words per adlist set (1..=16)
+40             24        reserved (pads header to 64 B, cache-line aligned)
 64             8·N       hashes   [u64 LE], sorted ascending   ← binary search here
 64+8N          2·N       set_ids  [u16 LE], parallel to hashes  ← "which adlists?"
+…              0–6       zero padding to an 8-byte boundary
 …              M·W·8     set table: M bitsets of W u64 words (bit i = adlist i)
 …              8         xxh3 checksum of all bytes above
 ```
@@ -458,7 +460,7 @@ stateDiagram-v2
 | ADR | Decision | Decided in |
 |---|---|---|
 | 001 | [Single-thread runtime](docs/adr/001-single-thread-runtime.md): one `LocalRuntime` for all networking, `Rc<RefCell>` hot-path state, axum fits with `Send` API state | **Accepted.** M1.8 with [SPEC-dns-server](SPEC-dns-server.md) |
-| 002 | Gravity as hashed, sorted, memory-mapped struct-of-arrays file. Exact + ABP-suffix entries (two seeds), allow lists via snapshot masks (A4) | M2.2 |
+| 002 | [Gravity file](docs/adr/002-gravity-file.md): hashed, sorted, memory-mapped struct-of-arrays file. Exact + ABP-suffix entries (two seeds), allow lists via snapshot masks (A4) | **Accepted.** M2.2 with [SPEC-blocklist](SPEC-blocklist.md) |
 | 003 | Cache stores wire bytes + TTL offsets | M3 |
 | 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Accepted.** M1.3 with [SPEC-dns-wire](SPEC-dns-wire.md) |
 | 005 | [Resolver dispatch](docs/adr/005-resolver-dispatch.md): an enum in the daemon, a generic pipeline, no `dyn` | **Accepted.** M1 (trait), M8–M9 (variants) |

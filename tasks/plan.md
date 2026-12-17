@@ -300,7 +300,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 **Checkpoint G:** `dnsperf -m tcp` no longer shows head-of-line blocking → push.
 
 **Phase H: Blocklist**
-- [ ] M2.2 ADR-002 + `SPEC-blocklist.md`
+- [x] M2.2 ADR-002 + `SPEC-blocklist.md`
 - [ ] M2.3 blocklist: builder + atomic writer
 - [ ] M2.4 blocklist: mmap reader + lookup ⚠ (the only `unsafe`)
 - [ ] M2.5 blocklist: property tests + lookup bench

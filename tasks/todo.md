@@ -978,31 +978,33 @@ of 1 first, then concurrency.
 
 ## Phase H: Blocklist
 
-### - [ ] M2.2 ADR-002 + `SPEC-blocklist.md`
+### - [x] M2.2 ADR-002 + `SPEC-blocklist.md`
 
 **Description:** Records the `gravity.bin` format (ARCHITECTURE §5.2, as amended at Gate G2)
 as ADR-002, and specifies the `blocklist` crate's API, errors and tests. Felix reviews both
 before any blocklist code is written.
 
 **Acceptance criteria:**
-- [ ] ADR-002:
+- [x] ADR-002:
       - **Context:** 1M domains on a 512 MB Pi.
       - **Decision:** a hashed, sorted, memory-mapped struct-of-arrays file. Two seeds (exact
         entries and ABP suffix entries), the header flag, and allow lists through snapshot masks.
       - **Alternatives:** `HashSet<String>`, FST, Bloom filter, and A4 options (a) and (b).
       - **Consequences:** no names in the file, a false-match rate of ≈ 5·10⁻¹⁴, the only
         `unsafe`, and updates by rename only (SIGBUS).
-- [ ] SPEC-blocklist:
+- [x] SPEC-blocklist:
       - the byte layout with alignment, endianness and checksum
       - the builder's input (normalized name, kind exact/suffix, adlist id), dedupe and set merging
       - the writer (tmp → fsync → rename → fsync of the directory)
       - the reader's validation order and its typed errors
       - the lookup API (the OR of every matching adlist set)
       - limits, the `// SAFETY:` argument, and the test and bench plan
-- [ ] Settles the blocklist rows of plan §10.5. ARCHITECTURE §10 links ADR-002
+- [x] Settles the blocklist rows of plan §10.5. ARCHITECTURE §10 links ADR-002
 
 **Verification:**
-- [ ] Felix approves both documents
+- [x] Felix approves both documents
+
+**Implementation note:** Written and accepted under Felix's blanket approval (decision-log #39). Settles: seeds A/B, 1,024 adlists (W stored in a new header field at offset 36), 65,536 sets, checksum on every open, `OpenError::NotFound`, `lookup` → `AdlistSet` by value, builder takes normalized names. ARCHITECTURE §5.2 gained the W field and the padding.
 
 **Dependencies:** Gate G2
 
