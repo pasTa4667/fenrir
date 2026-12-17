@@ -840,21 +840,30 @@ limits, the 1,025th key) + an e2e test (5 clients, mixed case and IDs → 1 upst
 
 ## Phase F: Close M1
 
-### - [ ] M1.24 Fuzz targets (10 min each) + criterion parse bench
+### - [x] M1.24 Fuzz targets (10 min each) + criterion parse bench
 
 **Description:** Fuzzes every M1 wire parser for the full 10 minutes SPEC §9 requires, and
 adds the first micro-benchmark.
 
 **Acceptance criteria:**
-- [ ] Fuzz targets: `dns_query_parse` (including OPT) and `dns_response_walk` (response
+- [x] Fuzz targets: `dns_query_parse` (including OPT) and `dns_response_walk` (response
       question match, RR walker, `strip_opt`)
-- [ ] Each runs 10 min without a crash. Any crash goes into the corpus and gets a unit test
-- [ ] `crates/dns-wire/benches/parse.rs` (criterion) measures `QueryView::parse` + `key()`
+- [x] Each runs 10 min without a crash. Any crash goes into the corpus and gets a unit test
+- [x] `crates/dns-wire/benches/parse.rs` (criterion) measures `QueryView::parse` + `key()`
 
 **Verification:**
-- [ ] `cargo +nightly fuzz run <target> -- -max_total_time=600` for each target
-- [ ] `cargo bench -p fenrir-dns-wire`
-- [ ] Gate passes
+- [x] `cargo +nightly fuzz run <target> -- -max_total_time=600` for each target
+- [x] `cargo bench -p fenrir-dns-wire`
+- [x] Gate passes
+
+**Implementation note:** New target `dns_response_walk` checks invariants, not just "no
+panic": a parsed packet matches its own question iff QR=1 and opcode 0 (and never with
+another ID); restoring its own case changes nothing; `set_opt_payload` changes ≤ 2 bytes or
+nothing; `strip_opt` keeps the prefix (except ARCOUNT), is idempotent, or changes nothing.
+`dns_query_parse` already covers OPT since M1.15. 10-minute runs, in parallel, M3 Pro:
+`dns_query_parse` 300,991,075 runs, `dns_response_walk` 224,638,608 runs (seeded with 4
+replies), no crash, no artifacts. Criterion `benches/parse.rs` (M3 Pro, macOS 27.2.1):
+parse + key 27.1 ns (`www.example.com A`), 27.7 ns with OPT, 57.0 ns for a 64-byte name.
 
 **Dependencies:** M1.15, M1.17
 

@@ -93,7 +93,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 **Checkpoint E:** every M1 capability from SPEC §6 is implemented and tested → push.
 
 ### Phase F: Close M1
-- [ ] M1.24 Fuzz targets (10 min each) + criterion parse bench
+- [x] M1.24 Fuzz targets (10 min each) + criterion parse bench
 - [ ] M1.25 M1 benchmark entry, demo, docs update
 
 **Checkpoint F (M1 done):** §6.1 demo passes, fuzzing clean, `bench/results/<date>-M1.md` written → push.
