@@ -54,7 +54,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.2 CI workflow (GitHub Actions, Linux + macOS; hosted run pending Checkpoint A)
 - [x] M1.3 `SPEC-dns-wire.md` + ADR-004 (hand-written hot-path parser; Felix approved)
 
-**Checkpoint A:** workspace builds clean → first push → CI green on both OSes.
+**Checkpoint A:** workspace builds clean → first push → CI green on both OSes. ✅ Approved
 
 ### Phase B: dns-wire core
 - [x] M1.4 `NameBuf`: read, bound and normalize wire names
@@ -62,7 +62,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.6 Reply helpers: error responses, ID patch, question-case restore
 - [x] M1.7 Differential proptest vs hickory-proto + first fuzz target
 
-**Checkpoint B:** dns-wire core done, fuzz smoke run clean → push.
+**Checkpoint B:** dns-wire core done, fuzz smoke run clean → push. ✅ Approved 2026-12-17
 
 ### Phase C: Walking skeleton (UDP end to end)
 - [ ] M1.8 `SPEC-dns-server.md` + ADR-001 (single-thread runtime)

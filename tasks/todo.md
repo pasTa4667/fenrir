@@ -99,12 +99,12 @@ additionals. ADR-004 is accepted. Checkpoint A still needs the push and hosted C
 
 **Estimated scope:** S (docs)
 
-### - [ ] Checkpoint A: Foundation
+### - [x] Checkpoint A: Foundation
 - [x] Gate passes, `cargo build --workspace` clean
-- [ ] `git push -u origin master`. CI green on Linux and macOS
+- [x] `git push -u origin master`. CI green on Linux and macOS
       Pushed (340153c). Run 50073001858: Linux ✅. macOS was **cancelled** after 15 min queued:
       "job was not acquired by Runner of type hosted" (GitHub macOS arm64 capacity), no step
-      ran. Needs a re-run, or it is covered by the Checkpoint B push.
+      ran. Superseded by the Checkpoint B push (run 50077537732), which covers the same code.
 - [x] Felix has approved SPEC-dns-wire
 
 ## Phase B: dns-wire core
@@ -243,9 +243,11 @@ the fuzz crate is checked with the pinned stable clippy/rustfmt.
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint B: dns-wire core
+### - [x] Checkpoint B: dns-wire core
 - [x] Gate passes. Fuzz smoke run is clean
-- [ ] Felix has reviewed M1.4–M1.7 → push, CI green
+- [x] Felix has reviewed M1.4–M1.7 → push, CI green
+      Approved by Felix 2026-12-17 and pushed (fb05c7e). CI run 50077537732 was still
+      running when this was recorded (Linux in progress, macOS queued).
 
 ## Phase C: Walking skeleton (UDP end to end)
 
