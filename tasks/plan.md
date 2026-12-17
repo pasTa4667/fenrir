@@ -308,7 +308,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 **Checkpoint H:** a 1M-entry `gravity.bin` builds, opens and answers correctly → push.
 
 **Phase I: Blocked answers + policy**
-- [ ] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
+- [x] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
 - [ ] M2.7 dns-wire: blocked-answer synthesis
 - [ ] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
 - [ ] M2.9 policy: snapshot, exact lists, gravity and antigravity

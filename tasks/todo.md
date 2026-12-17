@@ -1125,14 +1125,14 @@ and measures lookup speed at 1M entries.
 
 ## Phase I: Blocked answers + policy
 
-### - [ ] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
+### - [x] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
 
 **Description:** Specifies the `policy` crate for M2 (global lists only) using D1's verified
 semantics, plus the blocked-answer builders that `dns-wire` gains. Felix reviews both before
 any code is written.
 
 **Acceptance criteria:**
-- [ ] SPEC-policy:
+- [x] SPEC-policy:
       - SPEC §1.2 steps 1–7 as the `decide()` contract
       - the M2 contents of `PolicySnapshot`: exact allow/deny, the regex sets,
         `Arc<Blocklist>`, adlist `block_mask` and `allow_mask`, special-domain switches,
@@ -1140,17 +1140,19 @@ any code is written.
       - the `Decision` and `BlockReason` types and the reply types
       - `PolicyBuilder` and its errors (bad regex, back-reference, `;` option, bad domain)
       - a "Pi-hole parity" section that lists the differences
-- [ ] SPEC-dns-wire, a new section on blocked answers:
+- [x] SPEC-dns-wire, a new section on blocked answers:
       - the builder API and its answer kinds: NXDOMAIN, NODATA, REFUSED, and address records
         for A/AAAA/ANY
       - header rules: RA=1, AD=0, AA only with addresses, RD/CD copied, the question echoed
         in the client's letter case
       - TTL, no SOA, the OPT echo and Extended DNS Error (code 15 + text, `none` / `code` / `text`)
       - size bounds
-- [ ] Settles the policy and dns-wire rows of plan §10.5
+- [x] Settles the policy and dns-wire rows of plan §10.5
 
 **Verification:**
-- [ ] Felix approves both
+- [x] Felix approves both
+
+**Implementation note:** Written and used under the blanket approval (decision-log #45–#48). SPEC-policy settles: `client` kept in `decide`; exact lists `HashSet<Box<str>>`; IP-mode family mismatch → NODATA (+ `force4`/`force6`); regex limits 1,000 / 8 MiB / 2 MiB, one bad entry fails the build; reply selection is a separate `blocked_answer(reason, qtype, local)`. SPEC-dns-wire §5a: `BlockedAnswer` lives in dns-wire, QCLASS ≠ IN → NODATA, OPT payload = caller's `max_udp_payload`. §5b adds `NameBuf::from_text` with its own `TextNameError`.
 
 **Dependencies:** M2.2 (the `Blocklist` API)
 

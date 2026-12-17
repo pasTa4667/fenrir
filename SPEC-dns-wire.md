@@ -9,7 +9,7 @@
 M1: bounded names, header/question views, shared query key, small reply writers, EDNS0,
 response-question matching and safe OPT removal. No sockets, clocks, policy or resolver.
 M1.4–M1.7 implement the core; M1.15 adds the RR walker/EDNS; M1.17 adds OPT removal.
-M2 adds blocked/local answers. M3 adds TTL/CNAME/SOA metadata for caching. Those later
+M2 adds blocked answers (§5a) and names from text (§5b); local answers come in M4. M3 adds TTL/CNAME/SOA metadata for caching. Those later
 APIs are deliberately not fixed here; their module specs precede implementation.
 
 All parsing is allocation-free, iterative and bounds-checked. Header/query entry points
@@ -207,6 +207,79 @@ must be rejected before forwarding; settle their daemon response in SPEC-daemon.
 Removing only a middle OPT while retaining all later records needs safe re-encoding,
 not `Vec::drain`. That extra machinery is out of scope for M1.
 
+## 5a. Blocked answers (M2.7, M2.8)
+
+> Added for M2 under Felix's blanket approval (decision-log); policy picks the answer
+> (SPEC-policy §4), this writes the bytes.
+
+```rust
+/// How a blocked query is answered. Defined here so policy (which picks it) and pipeline
+/// (which writes it) share one type.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockedAnswer {
+    NxDomain,                                               // RCODE 3, no records
+    NoData,                                                 // NOERROR, no records
+    Refused,                                                // RCODE 5 (FTL `;reply=REFUSED`, M4)
+    Address { v4: Option<Ipv4Addr>, v6: Option<Ipv6Addr> }, // A and/or AAAA records
+}
+/// An Extended DNS Error option (RFC 8914 §2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ede<'a> { pub info_code: u16, pub text: &'a str } // text "" = no EXTRA-TEXT
+pub const EDE_BLOCKED: u16 = 15;                                 // RFC 8914 §4.16
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BlockedReply<'a> {
+    pub answer: BlockedAnswer,
+    pub ttl: u32,             // address records
+    pub payload_size: u16,    // our OPT's UDP size (server.max_udp_payload)
+    pub ede: Option<Ede<'a>>, // only written when the query has an OPT (M2.8)
+}
+pub fn write_blocked(q: &QueryView<'_>, reply: &BlockedReply<'_>, out: &mut Vec<u8>);
+```
+
+**Shape** (D1 §3, SPEC §1.2). `out` is cleared, then:
+- **Header:** ID, opcode, RD and CD copied; QR=1, **RA=1**, **AD=0**, TC=0, Z=0;
+  **AA=1 only if the reply holds an address record**. RCODE 3 / 0 / 5 by answer.
+- **Question:** the client's bytes, letter case and all (`question_bytes`).
+- **Answers:** `Address { v4, v6 }` writes one A record if `v4` is `Some` and one AAAA
+  record if `v6` is `Some`, in that order, each with owner `0xC00C` (a pointer to the
+  question name), CLASS IN, the given TTL, RDLENGTH 4/16. Which ones to include for a
+  qtype is policy's choice (SPEC-policy §4); the writer doesn't second-guess it, except:
+  **QCLASS ≠ IN gets no address records** (they would be IN records answering another
+  class), so such a reply is NODATA. `Address` with neither address is NODATA too.
+- **No authority section**: NXDOMAIN and NODATA carry no SOA (FTL does the same), so
+  resolvers downstream can't negative-cache a block longer than we want.
+- **OPT (M2.8)** only if the query had one (RFC 6891 §7): root owner, CLASS =
+  `payload_size`, extended RCODE 0, version 0, DO copied, and, if `ede` is `Some`, one
+  EDE option: OPTION-CODE 15, OPTION-LENGTH 2 + text length, INFO-CODE, EXTRA-TEXT (UTF-8,
+  no terminator). The EDE setting `none` / `code` / `text` maps to `None` / `Some` with
+  `text: ""` / `Some` with the reason text (SPEC-policy §2); that mapping is the pipeline's.
+- **Size bound:** ≤ 12 + 259 (question) + 16 (A) + 28 (AAAA) + 11 + 6 + text ≤ ~350 bytes
+  for the texts we use, always under 512: a blocked reply is never truncated.
+- Infallible: nothing here needs an OPT, and every input is already validated by
+  `QueryView::parse`. It writes only into `out` (no other allocation; with enough
+  capacity reserved, none at all, for the M3 allocation test).
+
+The OPT payload size is a parameter here (unlike `write_error_response`'s fixed 1232) so a
+blocked reply advertises the same size as a forwarded one (SPEC-daemon §6).
+
+## 5b. Names from text (M2.9)
+
+```rust
+impl NameBuf {
+    /// Normalizes a domain written as text (a list file, the config): ASCII lowercased,
+    /// one trailing dot dropped. Same byte rules as wire names (§2).
+    pub fn from_text(text: &str) -> Result<Self, TextNameError>;
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TextNameError { Empty, EmptyLabel, LabelTooLong, NameTooLong, UnsupportedByte(u8) }
+```
+
+A separate error type, because text has failure modes the wire can't (an empty label
+`a..b`, a 64-byte label) and §2 deliberately keeps `NameError` wire-only. The root name
+(`""` or `"."`) is `Empty`: no caller wants to list the root. Labels ≤ 63 bytes, dotted
+name ≤ 253 bytes (RFC 1035 §2.3.4); bytes outside `0x21..=0x7e`, and `\`, are rejected.
+No IDNA: list files hold punycode already (IDNA is gravity's job, M4).
+
 ## 6. Verification and review gate
 
 - Unit tests for **every** declared error variant and each false-return path; exact flag,
@@ -223,6 +296,12 @@ not `Vec::drain`. That extra machinery is out of scope for M1.
   header/question/EDNS with hickory. Document intentional rejection differences: unusual
   label octets, first-question compression, pointer hardening, single question, trailing
   bytes. Mutations never panic; investigate every unclassified oracle disagreement.
+- **M2.7/M2.8 blocked answers:** every `BlockedAnswer` × qtype A, AAAA, ANY, TXT, HTTPS;
+  hickory parses each reply and agrees on rcode, flags, records, TTLs; mixed-case question
+  echoed byte for byte; QCLASS CH → NODATA; with and without a client OPT; EDE none /
+  code / text decoded by hickory; DO echoed; size bound.
+- **M2.9 `from_text`:** case folding, trailing dot, each `TextNameError`, 63/64-byte labels,
+  253/254-byte names; equals the `NameBuf::read` of the same wire name.
 - Fuzz `dns_query_parse` (parse → key → reply) and `dns_response_walk` (match → walk → strip).
   60-second core smoke (M1.7), 600 seconds each before M1 closes (M1.24). Criterion:
   `QueryView::parse` + `key`. Default tests are hermetic; no live DNS lookups.
