@@ -283,26 +283,38 @@ SPEC-dns-wire §5). ARCHITECTURE §3/§7/§10 and the M1.14 runtime wording foll
 
 **Estimated scope:** S (docs)
 
-### - [ ] M1.9 dns-server: `Handler` trait + UDP listener (+ `testkit`)
+### - [x] M1.9 dns-server: `Handler` trait + UDP listener (+ `testkit`)
 
 **Description:** The first network code. A UDP socket on a configured address hands each
 datagram to a `Handler` task and sends back its reply (RFC 1035 §4.2.1). It also creates
 the dev-only `testkit` crate with a query builder.
 
 **Acceptance criteria:**
-- [ ] `Handler` (native `async fn`, no `Send`), `Request` and `Outcome { Reply, Drop }` match SPEC-dns-server
-- [ ] The listener binds via socket2 (`IPV6_V6ONLY` on v6, configurable buffer sizes) and runs one
+- [x] `Handler` (native `async fn`, no `Send`), `Request` and `Outcome { Reply, Drop }` match SPEC-dns-server
+- [x] The listener binds via socket2 (`IPV6_V6ONLY` on v6, configurable buffer sizes) and runs one
       `spawn_local` task per datagram up to the in-flight cap. Datagrams beyond the cap are
       dropped and a counter goes up
-- [ ] Datagrams under 12 bytes and responses (QR=1) are dropped without calling the handler
+- [x] Datagrams under 12 bytes and responses (QR=1) are dropped without calling the handler
       (protects against reflection loops)
-- [ ] `testkit::query_bytes(name, qtype, …)` builds queries via hickory-proto
-- [ ] Loopback test (v4, and v6 when available): the reply carries the query's ID, and a slow
+- [x] `testkit::query_bytes(name, qtype, …)` builds queries via hickory-proto
+- [x] Loopback test (v4, and v6 when available): the reply carries the query's ID, and a slow
       handler doesn't block a second query
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server --test udp`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-server --test udp`
+- [x] Gate passes
+
+**Implementation note:** `Server<H>` owns the handler, options, counters and the shared
+in-flight count; `bind_udp` returns a `UdpListener` whose `run()` is spawned as a local task.
+Admission rules 1, 2 and 5 live in `admit.rs` so TCP (M1.18) reuses them. Server-generated
+FORMERR is sent with `try_send_to` from the receive loop (no task). The task re-derives its
+`QueryView` from its own copy of the datagram (SPEC-dns-server §5). `ServerOptions` holds
+only what M1.9 uses; TCP limits arrive with M1.18 and `max_udp_payload` with M1.16, and
+`QueryBuilder::edns` with M1.15. 8 loopback tests (v6 skips without `::1`); "nothing sent"
+is checked by a follow-up probe, not a timer. Each admission rule, the cap, slot release and
+the short-reply check was mutated and failed at least one test; 30 repeated runs, no flakes.
+Size: ~750 new lines (excluding `Cargo.lock`), ~300 of them tests and testkit, so well
+above the ~300 guide. Splitting further would have left the listener untested.
 
 **Dependencies:** M1.8
 
