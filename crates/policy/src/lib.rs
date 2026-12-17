@@ -11,6 +11,7 @@
 //! reads the snapshot without locks, I/O or allocation. The contract is `SPEC-policy.md`.
 
 mod build;
+mod regex;
 mod snapshot;
 
 pub use build::{PolicyBuilder, PolicyError};

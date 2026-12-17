@@ -460,6 +460,7 @@ version = "0.1.0"
 dependencies = [
  "fenrir-blocklist",
  "fenrir-dns-wire",
+ "regex",
  "thiserror",
 ]
 

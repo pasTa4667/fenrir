@@ -7,6 +7,7 @@ use std::sync::Arc;
 use fenrir_blocklist::{AdlistSet, Blocklist};
 use fenrir_dns_wire::{NameBuf, TextNameError};
 
+use crate::regex::{MAX_PATTERNS, RegexList, check};
 use crate::snapshot::PolicySnapshot;
 
 /// An entry the builder can't accept. Each variant names the offending entry.
@@ -20,6 +21,40 @@ pub enum PolicyError {
         /// What's wrong with it.
         reason: TextNameError,
     },
+    /// A regex entry doesn't compile (syntax, or too large on its own).
+    #[error("invalid regex {entry:?}: {reason}")]
+    BadRegex {
+        /// The entry as given.
+        entry: String,
+        /// The regex crate's message.
+        reason: String,
+    },
+    /// A regex entry uses a back-reference (`\1`…`\9`), which Rust's `regex` doesn't have.
+    #[error("regex {entry:?} uses a back-reference, which isn't supported")]
+    BackReference {
+        /// The entry as given.
+        entry: String,
+    },
+    /// A regex entry has FTL options (`;querytype=`, `;invert`, `;reply=`).
+    #[error("regex {entry:?} has a ';' option; FTL regex options are planned for M4")]
+    RegexOption {
+        /// The entry as given.
+        entry: String,
+    },
+    /// A regex list has more entries than the limit.
+    #[error("{count} {list} regexes, at most {max} are supported", max = MAX_PATTERNS)]
+    TooManyRegexes {
+        /// `"allow"` or `"deny"`.
+        list: &'static str,
+        /// How many were given.
+        count: usize,
+    },
+    /// A regex list compiles to more than the size limit.
+    #[error("the {list} regexes together exceed the compiled size limit")]
+    RegexTooBig {
+        /// `"allow"` or `"deny"`.
+        list: &'static str,
+    },
 }
 
 /// Collects rules, then builds a snapshot. Starts with no lists and no gravity.
@@ -27,6 +62,8 @@ pub enum PolicyError {
 pub struct PolicyBuilder {
     exact_allow: HashSet<Box<str>>,
     exact_deny: HashSet<Box<str>>,
+    regex_allow: Vec<String>,
+    regex_deny: Vec<String>,
     gravity: Option<(Arc<Blocklist>, AdlistSet, AdlistSet)>,
 }
 
@@ -50,6 +87,20 @@ impl PolicyBuilder {
         Ok(self)
     }
 
+    /// Appends a pattern to the regex allowlist (case-insensitive; list order is kept).
+    pub fn allow_regex(&mut self, pattern: &str) -> Result<&mut Self, PolicyError> {
+        check(pattern)?;
+        self.regex_allow.push(pattern.to_owned());
+        Ok(self)
+    }
+
+    /// Appends a pattern to the regex denylist (case-insensitive; list order is kept).
+    pub fn deny_regex(&mut self, pattern: &str) -> Result<&mut Self, PolicyError> {
+        check(pattern)?;
+        self.regex_deny.push(pattern.to_owned());
+        Ok(self)
+    }
+
     /// Sets gravity: the compiled adlists, which of them are blocklists (`block`) and which
     /// are allowlist subscriptions (`allow`).
     pub fn gravity(
@@ -62,7 +113,7 @@ impl PolicyBuilder {
         self
     }
 
-    /// Builds the snapshot.
+    /// Builds the snapshot, compiling the regex lists.
     pub fn build(&self) -> Result<PolicySnapshot, PolicyError> {
         let (gravity, block_mask, allow_mask) = self.gravity.clone().unwrap_or_else(|| {
             (
@@ -74,6 +125,8 @@ impl PolicyBuilder {
         Ok(PolicySnapshot {
             exact_allow: self.exact_allow.clone(),
             exact_deny: self.exact_deny.clone(),
+            regex_allow: RegexList::compile("allow", &self.regex_allow)?,
+            regex_deny: RegexList::compile("deny", &self.regex_deny)?,
             gravity,
             block_mask,
             allow_mask,

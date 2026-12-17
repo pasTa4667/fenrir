@@ -10,6 +10,7 @@ repository.workspace = true
 [dependencies]
 fenrir-blocklist.workspace = true
 fenrir-dns-wire.workspace = true
+regex.workspace = true
 thiserror.workspace = true
 
 [lints]

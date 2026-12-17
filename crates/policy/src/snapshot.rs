@@ -7,6 +7,8 @@ use std::sync::Arc;
 use fenrir_blocklist::{AdlistSet, Blocklist};
 use fenrir_dns_wire::NameBuf;
 
+use crate::regex::RegexList;
+
 /// What to do with a query.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decision {
@@ -21,6 +23,8 @@ pub enum Decision {
 pub enum ForwardReason {
     /// The exact allowlist has the name.
     ExactAllow,
+    /// A pattern of the regex allowlist matched; its index in list order.
+    RegexAllow(u32),
     /// An allowlist subscription (an adlist of type allow) has the name.
     Antigravity,
     /// No list has the name.
@@ -34,6 +38,8 @@ pub enum BlockReason {
     ExactDeny,
     /// A subscribed blocklist (gravity) has the name.
     Gravity,
+    /// A pattern of the regex denylist matched; its index in list order.
+    RegexDeny(u32),
 }
 
 impl BlockReason {
@@ -42,6 +48,7 @@ impl BlockReason {
         match self {
             Self::ExactDeny => "denylist",
             Self::Gravity => "gravity",
+            Self::RegexDeny(_) => "regex",
         }
     }
 }
@@ -51,6 +58,8 @@ impl BlockReason {
 pub struct PolicySnapshot {
     pub(crate) exact_allow: HashSet<Box<str>>,
     pub(crate) exact_deny: HashSet<Box<str>>,
+    pub(crate) regex_allow: RegexList,
+    pub(crate) regex_deny: RegexList,
     /// Keeps the gravity file mapped for as long as any snapshot uses it.
     pub(crate) gravity: Arc<Blocklist>,
     /// Adlists of type block.
@@ -67,6 +76,9 @@ impl PolicySnapshot {
         if self.exact_allow.contains(name) {
             return Decision::Forward(ForwardReason::ExactAllow);
         }
+        if let Some(i) = self.regex_allow.first_match(name) {
+            return Decision::Forward(ForwardReason::RegexAllow(i));
+        }
         if self.exact_deny.contains(name) {
             return Decision::Block(BlockReason::ExactDeny);
         }
@@ -77,6 +89,9 @@ impl PolicySnapshot {
         }
         if bits.intersects(&self.block_mask) {
             return Decision::Block(BlockReason::Gravity);
+        }
+        if let Some(i) = self.regex_deny.first_match(name) {
+            return Decision::Block(BlockReason::RegexDeny(i));
         }
         Decision::Forward(ForwardReason::NotListed)
     }

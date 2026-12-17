@@ -1251,21 +1251,21 @@ gravity with its allow lists.
 
 **Estimated scope:** M
 
-### - [ ] M2.10 policy: regex allow/deny
+### - [x] M2.10 policy: regex allow/deny
 
 **Description:** Adds the regex lists: regex allow right after exact allow, and regex deny last
 (SPEC §1.2 steps 2 and 7). Patterns are compiled once into a `RegexSet` when the snapshot is
 built.
 
 **Acceptance criteria:**
-- [ ] `regex` is added (default features, approved). There's one case-insensitive `RegexSet`
+- [x] `regex` is added (default features, approved). There's one case-insensitive `RegexSet`
       per list. The lowest-index match is reported, which is Pi-hole's "first in list order"
-- [ ] These are rejected when the snapshot is built, with an error that names the entry:
+- [x] These are rejected when the snapshot is built, with an error that names the entry:
       - syntax errors
       - back-references
       - `;` options (the message says they're planned for M4)
       - sets over the size limit (`RegexSetBuilder::size_limit`)
-- [ ] Tests:
+- [x] Tests:
       - the wildcard `(^|\.)example\.com$` matches the apex and subdomains
       - uppercase patterns match
       - regex allow beats exact deny and gravity
@@ -1275,8 +1275,10 @@ built.
       - a corpus of widely used community regexes compiles and matches as expected
 
 **Verification:**
-- [ ] `cargo test -p fenrir-policy regex`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-policy regex`
+- [x] Gate passes
+
+**Implementation note:** `regex.rs`: `RegexList` = `RegexSet` + per-pattern `Regex` (first index only on a hit, decision-log #48). Patterns are checked when added (`;` → `RegexOption`, `\\1`–`\\9` → `BackReference`, syntax → `BadRegex`), limits at `build` (1,000 per list, 8 MiB / 2 MiB). Corpus: 8 community regexes (Pi-hole docs, mmotti) with expected hits and misses; the `[[:space:]]` POSIX class works in Rust regex.
 
 **Dependencies:** M2.9
 

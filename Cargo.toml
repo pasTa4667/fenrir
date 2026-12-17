@@ -28,9 +28,10 @@ nix = { version = "0.32", default-features = false, features = ["socket", "uio",
 rand = "0.10"
 hickory-proto = { version = "0.26", default-features = false, features = ["std"] }
 
-# Blocklist (M2, SPEC §3)
+# Blocklist and policy (M2, SPEC §3)
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 memmap2 = "0.9"
+regex = "1.13"
 
 # Config, CLI, errors, logging
 serde = { version = "1.0", features = ["derive"] }
