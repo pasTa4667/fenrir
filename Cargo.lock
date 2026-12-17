@@ -486,6 +486,7 @@ dependencies = [
 name = "fenrir-policy"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "fenrir-blocklist",
  "fenrir-dns-wire",
  "regex",

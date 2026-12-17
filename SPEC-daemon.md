@@ -265,3 +265,15 @@ block adlist `lists/dev-block.txt` (`deploy/lists/dev-block.txt`).
 2. A missing list file fails startup; invalid lines are counted and logged, not fatal.
 3. List files and `gravity.bin` are compiled before the runtime starts (no blocking I/O
    on the runtime thread); `Daemon::bind` takes the ready policy.
+
+### 10.6 As built (M2.14)
+
+- Config types: `StorageConfig`, `BlockingConfig`, `BlockingModeConfig`, `EdeConfig`,
+  `SpecialConfig`, `AdlistConfig`, `AdlistKind` (`crates/fenrir/src/config.rs`).
+- `build_policy` lives in `crates/fenrir/src/blocking.rs`, the list parser in `lists.rs`.
+  Its log line: `gravity loaded entries=… adlists=… invalid=… gravity_bytes=… build_ms=…
+  enabled=…`.
+- The M1 end-to-end tests bind through `tests/common::bind`, which compiles the policy into
+  a temporary data dir (decision-log #53).
+- 1M-domain gravity: compile 169–224 ms, startup to first answer 234 ms on the Mac; RSS
+  after startup 11.6 MiB with musl (`bench/results/2026-12-17-M2.md`).

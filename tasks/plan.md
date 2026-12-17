@@ -1,6 +1,8 @@
 # Implementation Plan: Fenrir
 
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
+> **M2 implemented** in the autonomous run of 2026-12-17 (checkpoints G–J reached, not
+> pushed); every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
 > Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 (done) and M2 in detail**
 > (§10, after Gate G2 on 2026-12-17) and **M3–M4 as an outline**. Each later milestone is
@@ -322,7 +324,7 @@ tested → push.
 - [x] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
 - [x] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
 - [x] M2.14 daemon: list files → `gravity.bin` → snapshot → `ArcSwap` (M2 demo)
-- [ ] M2.15 M2 benchmark entry, demo, docs
+- [x] M2.15 M2 benchmark entry, demo, docs
 
 **Checkpoint J (M2 done):** a domain from a local list file returns `0.0.0.0` → push, then Gate G3.
 

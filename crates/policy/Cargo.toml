@@ -13,5 +13,12 @@ fenrir-dns-wire.workspace = true
 regex.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "decide"
+harness = false
+
 [lints]
 workspace = true

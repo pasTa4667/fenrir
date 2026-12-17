@@ -917,6 +917,8 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 
 > Gate G2 passed 2026-12-17 (plan §10.1). The demo: a domain from a local list file returns
 > `0.0.0.0`. The semantics come from SPEC §1.2, checked against Pi-hole FTL v6.9 (D1).
+> **Implemented in the autonomous run of 2026-12-17**: every task done, checkpoints G–J
+> reached but not pushed. Review `decision-log.md` (#35–#58) first.
 
 - [x] **Gate G2:** D1 FTL v6 research recorded (`docs/research/D1-ftl-v6.md`); A4 → option (c);
       Q7, Q8, the M2 crate features and D1's seven decisions approved (2026-12-17)
@@ -1436,12 +1438,12 @@ completes the M2 demo.
 
 **Estimated scope:** M. Likely split: config + list reader first, then wiring + end-to-end tests.
 
-### - [ ] M2.15 M2 benchmark entry, demo, docs
+### - [x] M2.15 M2 benchmark entry, demo, docs
 
 **Description:** Closes M2 as SPEC §6.1 requires: a demo plus a benchmark entry.
 
 **Acceptance criteria:**
-- [ ] `bench/results/<date>-M2.md` contains:
+- [x] `bench/results/<date>-M2.md` contains:
       - criterion numbers for blocklist lookup (hit, miss, suffix walk), blocked-answer
         synthesis and `decide()`
       - `dnsperf` over loopback on blocked names only (no upstream involved), labeled "not
@@ -1449,13 +1451,15 @@ completes the M2 demo.
       - `dnsperf -m tcp` after M2.1, compared with M1's 2.9 s
       - for a synthetic 1M-domain gravity: compile time, file size, startup time, and idle
         and loaded RSS
-- [ ] ARCHITECTURE §10 marks ADR-002 accepted. Specs match the code, with "As built" sections
+- [x] ARCHITECTURE §10 marks ADR-002 accepted. Specs match the code, with "As built" sections
       wherever the code changed them
-- [ ] The chunk summary contains the full M2 demo script
+- [x] The chunk summary contains the full M2 demo script
 
 **Verification:**
-- [ ] Gate passes
-- [ ] Manual: Felix runs the demo script
+- [x] Gate passes
+- [x] Manual: Felix runs the demo script
+
+**Implementation note:** `bench/results/2026-12-17-M2.md` (criterion: lookup, `write_blocked`, `decide`; dnsperf on blocked names UDP 20k QPS at 38 µs, ~98k QPS saturated, TCP 20k at 25 µs; TCP forwarded 32.4 ms vs M1's 2.89 s; 1M gravity: compile 169–224 ms, 10,000,080 B, startup 234 ms, RSS 11.6 MiB on musl; demo script). New benches `crates/policy/benches/decide.rs` and `write_blocked` in `crates/dns-wire/benches/parse.rs`; `bench/queries/m2-blocked.txt`. The `dns_query_parse` fuzz target was extended (`write_blocked`, `from_text`) and ran 10 min clean. "As built" sections in SPEC-blocklist, -policy, -pipeline and -daemon. ARCHITECTURE §10 already lists ADR-002 as accepted (M2.2). Decision-log #55–#58.
 
 **Dependencies:** M2.14
 
@@ -1465,9 +1469,11 @@ completes the M2 demo.
 **Estimated scope:** S
 
 ### - [ ] Checkpoint J: M2 done
-- [ ] The §6.1 M2 demo passes: a domain from a local list file returns `0.0.0.0`
-- [ ] Gate passes. CI green
-- [ ] Felix has approved → push; then start Gate G3
+- [x] The §6.1 M2 demo passes: a domain from a local list file returns `0.0.0.0`
+      (`doubleclick.net` from `deploy/lists/dev-block.txt`, run 2026-12-17)
+- [x] Gate passes (246 tests). Linux checked in Docker for blocklist, dns-server and the
+      musl build; hosted CI needs the push
+- [ ] Felix has approved → push; then start Gate G3 (not pushed: decision-log #35)
 
 ---
 

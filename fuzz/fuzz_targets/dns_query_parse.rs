@@ -1,10 +1,15 @@
 //! Hostile bytes through the query path: parse (incl. the record walk and OPT) → key →
-//! error replies (SPEC-dns-wire §6).
+//! error replies and blocked replies (SPEC-dns-wire §5a, §6) → name text round trip (§5b).
 //! Any panic, hang or out-of-memory is a bug.
 
 #![no_main]
 
-use fenrir_dns_wire::{QueryView, Rcode, write_error_response, write_formerr};
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use fenrir_dns_wire::{
+    BlockedAnswer, BlockedReply, EDE_BLOCKED, Ede, NameBuf, QueryView, Rcode, TextNameError,
+    write_blocked, write_error_response, write_formerr,
+};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|packet: &[u8]| {
@@ -32,6 +37,24 @@ fuzz_target!(|packet: &[u8]| {
                 assert!(reply.is_ok());
                 assert_eq!(reply.ok().and_then(|r| r.edns()).is_some(), edns.is_some());
             }
+        }
+        // Every blocked reply is a well-formed message that fits in 512 bytes.
+        let null = BlockedAnswer::Address {
+            v4: Some(Ipv4Addr::UNSPECIFIED),
+            v6: Some(Ipv6Addr::UNSPECIFIED),
+        };
+        for answer in [null, BlockedAnswer::NxDomain, BlockedAnswer::NoData, BlockedAnswer::Refused] {
+            let ede = Some(Ede { info_code: EDE_BLOCKED, text: "denylist" });
+            write_blocked(&q, &BlockedReply { answer, ttl: 2, payload_size: 1232, ede }, &mut out);
+            assert!(out.len() < 512);
+            let reply = QueryView::parse(&out);
+            assert!(reply.is_ok());
+            assert_eq!(reply.ok().map(|r| r.qname().clone()), Some(q.qname().clone()));
+        }
+        // A parsed name survives the text form.
+        match NameBuf::from_text(q.qname().as_str()) {
+            Ok(name) => assert_eq!(&name, q.qname()),
+            Err(e) => assert!(q.qname().as_str().is_empty() && e == TextNameError::Empty),
         }
     }
 });

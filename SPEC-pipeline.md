@@ -109,6 +109,13 @@ With a fake `Resolve` that counts calls and a recording sink:
 
 The daemon's M1 end-to-end tests (`crates/fenrir/tests/forward_*.rs`) pass unchanged.
 
+## 5a. As built (M2.13)
+
+- `Pipeline::resolver()` exposes the resolver (tests; M5 stats). An event's `rcode` is 0
+  when the outcome is `Drop` (nothing sent).
+- The daemon's type is `Pipeline<Resolver, NoopSink>`. The former `ForwardHandler` tests
+  live in `crates/pipeline/tests/pipeline.rs` with their assertions unchanged.
+
 ## 6. Decisions (settles the pipeline rows of plan §10.5)
 
 1. **`QueryEvent` in M2** borrows the name and carries client, qtype, protocol, status,

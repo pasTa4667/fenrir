@@ -233,6 +233,16 @@ pub enum PolicyError {
 | Decision cache | per (client, domain) | none: decisions are in-memory and cheap |
 | CNAME inspection | yes | M4 |
 
+## 8a. As built (M2.9–M2.11)
+
+- `ReplySettings::ede_for(reason) -> Option<Ede>` maps the EDE setting (`none` / `code` /
+  `text`) to the dns-wire option, so the pipeline needs one call. `PolicyError` derives
+  `PartialEq`.
+- `IP` mode with no address of the needed family returns `BlockedAnswer::Address` with
+  neither address, which the writer sends as NODATA (SPEC-dns-wire §5a), as §4 specifies.
+- `decide` with a 1M gravity, 100 exact and 20 regex entries: 22 ns (exact deny) to 323 ns
+  (regex deny, the last step) on the Mac (`bench/results/2026-12-17-M2.md`).
+
 ## 9. Decisions (settles the policy rows of plan §10.5)
 
 1. `decide(client, …)` keeps the `client` parameter, unused until M4 (§2).

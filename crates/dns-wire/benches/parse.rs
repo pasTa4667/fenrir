@@ -1,4 +1,5 @@
-//! Hot-path parse cost: `QueryView::parse` + `key()` (SPEC.md §9, plan M1.24).
+//! Hot-path cost: `QueryView::parse` + `key()` (SPEC.md §9, plan M1.24) and the blocked-
+//! answer writer (plan M2.15).
 //!
 //! Run with `cargo bench -p fenrir-dns-wire`. Numbers go into `bench/results/`.
 
@@ -10,7 +11,9 @@
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
-use fenrir_dns_wire::QueryView;
+use std::net::{Ipv4Addr, Ipv6Addr};
+
+use fenrir_dns_wire::{BlockedAnswer, BlockedReply, EDE_BLOCKED, Ede, QueryView, write_blocked};
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query};
 use hickory_proto::rr::{Name, RecordType};
 
@@ -51,5 +54,46 @@ fn parse(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, parse);
+/// Writing a blocked reply into a reused buffer (the M2 blocked path minus policy).
+fn blocked(c: &mut Criterion) {
+    let null = BlockedAnswer::Address {
+        v4: Some(Ipv4Addr::UNSPECIFIED),
+        v6: Some(Ipv6Addr::UNSPECIFIED),
+    };
+    let reply = |answer, ede| BlockedReply {
+        answer,
+        ttl: 2,
+        payload_size: 1232,
+        ede,
+    };
+    let ede = Some(Ede {
+        info_code: EDE_BLOCKED,
+        text: "gravity",
+    });
+    let plain = query("ads.example.com", false);
+    let edns = query("ads.example.com", true);
+    let cases = [
+        ("NULL A + AAAA, no EDNS", &plain, reply(null, None)),
+        ("NULL A + AAAA + OPT + EDE", &edns, reply(null, ede)),
+        (
+            "NXDOMAIN + OPT + EDE",
+            &edns,
+            reply(BlockedAnswer::NxDomain, ede),
+        ),
+    ];
+    let mut group = c.benchmark_group("write_blocked");
+    for (label, packet, reply) in &cases {
+        let q = QueryView::parse(packet).unwrap();
+        let mut out = Vec::with_capacity(512);
+        group.bench_function(*label, |b| {
+            b.iter(|| {
+                write_blocked(black_box(&q), black_box(reply), &mut out);
+                black_box(out.len())
+            });
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(benches, parse, blocked);
 criterion_main!(benches);

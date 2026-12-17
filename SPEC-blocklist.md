@@ -227,6 +227,15 @@ makes the directory owned by the `fenrir` user.
   `benches/lookup.rs` with 1M synthetic entries: exact hit, miss, miss walking 5 suffixes,
   and the file size.
 
+## 8a. As built (M2.3–M2.5)
+
+- `#![deny(clippy::indexing_slicing)]` covers the whole crate: the file is untrusted input
+  (decision-log #42). `Blocklist` implements `Debug` (counts only, never the bytes).
+- Measured (M2.5, Mac): exact lookup 23 ns, a 5-suffix miss 134 ns, 1M entries =
+  10,000,472 B, built in 128 ms (`bench/results/2026-12-17-M2.md`).
+- The read-only-directory test skips itself when the process can write there anyway (root
+  in a container, decision-log #43).
+
 ## 9. Decisions (settles the blocklist rows of plan §10.5)
 
 1. **Seeds** A = `0x9E37_79B9_7F4A_7C15`, B = `0xC2B2_AE3D_27D4_EB4F` (§2).

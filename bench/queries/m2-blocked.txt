@@ -1,0 +1,15 @@
+doubleclick.net A
+doubleclick.net AAAA
+ad.doubleclick.net A
+stats.g.doubleclick.net A
+pagead2.googlesyndication.com A
+tpc.googlesyndication.com AAAA
+ib.adnxs.com A
+secure.adnxs.com AAAA
+ads.example.com A
+ads.example.com AAAA
+denied.example.com A
+a.telemetry.example A
+use-application-dns.net A
+mask.icloud.com A
+_dns.resolver.arpa SVCB
