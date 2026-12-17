@@ -156,9 +156,12 @@ pub fn restore_question_case(reply: &mut [u8], q: &QueryView<'_>) -> bool;
 pub fn response_matches(reply: &[u8], id: u16, key: &QueryKey) -> bool;
 pub fn strip_opt(packet: &mut Vec<u8>) -> Result<bool, ParseError>; // M1.17
 pub fn write_truncated(q: &QueryView<'_>, out: &mut Vec<u8>); // M1.16, SPEC-dns-server §5
+pub fn write_query(key: &QueryKey, out: &mut Vec<u8>); // M1.12, SPEC-upstream §2
+pub fn set_opt_payload(packet: &mut [u8], size: u16) -> Result<bool, ParseError>; // M1.17
 ```
 
 `write_truncated` is `write_error_response(q, Rcode::NoError, out)` with TC=1 added.
+`write_query` and `set_opt_payload` are specified in SPEC-upstream §2 and §4.
 
 `Rcode` maps to 0,1,2,3,4,5,16 respectively (RFC 1035 §4.1.1; RFC 6891 §6.1.3).
 The error builder clears `out`; copies ID/opcode/RD/CD; sets QR=1 and **RA=1** (recursive

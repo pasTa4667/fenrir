@@ -323,21 +323,28 @@ above the ~300 guide. Splitting further would have left the listener untested.
 
 **Estimated scope:** M
 
-### - [ ] M1.10 `SPEC-upstream.md`
+### - [x] M1.10 `SPEC-upstream.md`
 
 **Description:** Module spec for upstream: `Transport`, `Resolve`, `Forwarder`, errors,
 query construction, EDNS policy, randomization, matching, timeouts, failover, health,
 coalescing and the TCP fallback. Settles the upstream rows of plan §5.
 
 **Acceptance criteria:**
-- [ ] Signatures are consistent with ADR-005 and ADR-008
-- [ ] Defaults written down: per-attempt timeout, total deadline, health thresholds, in-flight bounds
-- [ ] Security section: CSPRNG ID, source-port choice, strict matching (RFC 5452)
-- [ ] Test plan lists every `FakeUpstream` scenario
-- [ ] Felix approves
+- [x] Signatures are consistent with ADR-005 and ADR-008
+- [x] Defaults written down: per-attempt timeout, total deadline, health thresholds, in-flight bounds
+- [x] Security section: CSPRNG ID, source-port choice, strict matching (RFC 5452)
+- [x] Test plan lists every `FakeUpstream` scenario
+- [x] Felix approves
+
+**Approval:** Felix approved every decision in SPEC-upstream §11 (2026-12-17, with the
+autonomous M1 run; see `decision-log.md`). Beyond this task's rows it
+settles: TC → TCP fallback inside a `Do53Transport` (refines M1.19), `Resolve::resolve`
+taking `&QueryKey`, a `deadline` + `key` parameter on `Transport::exchange`, and two new
+dns-wire functions (`write_query` at M1.12, `set_opt_payload` at M1.17; listed in
+SPEC-dns-wire §5). ARCHITECTURE §7 follows the spec.
 
 **Verification:**
-- [ ] Manual: Felix's review
+- [x] Manual: Felix's review
 
 **Dependencies:** M1.6
 

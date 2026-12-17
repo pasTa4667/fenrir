@@ -361,14 +361,16 @@ pub struct Request<'a> {
 
 // upstream: how bytes travel (UDP, TCP, later DoT/DoH)…
 pub trait Transport {
-    async fn exchange(&self, query: &[u8], resp: &mut Vec<u8>) -> Result<(), UpstreamError>;
+    // Sets a fresh random ID in `query`, accepts only a matching reply (SPEC-upstream §3).
+    async fn exchange(&self, query: &mut [u8], key: &QueryKey, deadline: Instant,
+                      resp: &mut Vec<u8>) -> Result<(), UpstreamError>;
 }
 // …and how an answer is obtained. Forwarder, Recursor and Validating<R> implement it.
 // Dispatch (ADR-005): Pipeline<R: Resolve> is generic, and the daemon passes one concrete
 // enum:  enum Base { Forward(..), Recurse(..) }  enum Resolver { Plain(Base), Validated(Validating<Base>) }
 // Forwarder<T: Transport> works the same way, with the daemon's enum UpstreamTransport { Udp, Tcp, Dot, Doh }.
 pub trait Resolve {
-    async fn resolve(&self, q: &Question<'_>, route: RouteId, out: &mut Vec<u8>)
+    async fn resolve(&self, key: &QueryKey, route: RouteId, out: &mut Vec<u8>)
         -> Result<ResolveMeta, ResolveError>;
 }
 

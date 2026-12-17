@@ -67,7 +67,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 ### Phase C: Walking skeleton (UDP end to end)
 - [x] M1.8 `SPEC-dns-server.md` + ADR-001 (single-thread runtime)
 - [x] M1.9 dns-server: `Handler` trait + UDP listener (+ `testkit` crate)
-- [ ] M1.10 `SPEC-upstream.md`
+- [x] M1.10 `SPEC-upstream.md`
 - [ ] M1.11 upstream: `Transport` trait + UDP transport (+ `FakeUpstream`)
 - [ ] M1.12 upstream: `Resolve` trait + `Forwarder` (one upstream)
 - [ ] M1.13 `SPEC-daemon.md` (M1 scope)
