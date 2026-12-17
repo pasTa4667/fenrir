@@ -69,7 +69,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.9 dns-server: `Handler` trait + UDP listener (+ `testkit` crate)
 - [x] M1.10 `SPEC-upstream.md`
 - [x] M1.11 upstream: `Transport` trait + UDP transport (+ `FakeUpstream`)
-- [ ] M1.12 upstream: `Resolve` trait + `Forwarder` (one upstream)
+- [x] M1.12 upstream: `Resolve` trait + `Forwarder` (one upstream)
 - [ ] M1.13 `SPEC-daemon.md` (M1 scope)
 - [ ] M1.14 daemon: `fenrir serve` wiring, minimal forwarder
 

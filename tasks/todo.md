@@ -392,22 +392,30 @@ tokio `test-util` is enabled as a dev-dependency feature for `tokio::time::pause
 
 **Estimated scope:** M
 
-### - [ ] M1.12 upstream: `Resolve` trait + `Forwarder` (one upstream)
+### - [x] M1.12 upstream: `Resolve` trait + `Forwarder` (one upstream)
 
 **Description:** `Forwarder<T: Transport>` is the first `Resolve` implementation (ADR-005). It
 builds the upstream query from the `QueryKey` and returns the upstream's reply bytes.
 
 **Acceptance criteria:**
-- [ ] `trait Resolve` matches ARCHITECTURE §7 / ADR-005. `RouteId` exists but has only the
+- [x] `trait Resolve` matches ARCHITECTURE §7 / ADR-005. `RouteId` exists but has only the
       default route in M1
-- [ ] The upstream query is built from the key: lowercased name, RD=1, CD from the key, no OPT
+- [x] The upstream query is built from the key: lowercased name, RD=1, CD from the key, no OPT
       yet (OPT arrives in M1.17)
-- [ ] Returns `ResolveMeta` (which upstream, RTT). Transport errors map to `ResolveError`
-- [ ] A test inspects the bytes `FakeUpstream` received
+- [x] Returns `ResolveMeta` (which upstream, RTT). Transport errors map to `ResolveError`
+- [x] A test inspects the bytes `FakeUpstream` received
 
 **Verification:**
-- [ ] `cargo test -p fenrir-upstream --test forwarder`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-upstream --test forwarder`
+- [x] Gate passes
+
+**Implementation note:** dns-wire `write_query` (new `request.rs`, 3 unit tests decoding with
+hickory and re-parsing to the same key). `Forwarder` implements SPEC-upstream §5 in full:
+`Overloaded` at `max_outstanding` (slot guard frees on cancellation), attempts until the total
+deadline, fail-fast upstreams (I/O error, FORMERR/NOTIMP/REFUSED) skipped for the rest of the
+query, timed-out ones retried. Selection until M1.22: first untried live upstream, then a new
+round. 7 tests in `tests/forwarder.rs`, incl. paused-clock 4 × 1 s attempts and a counting
+`Transport` wrapper to prove "exactly 1 attempt".
 
 **Dependencies:** M1.11
 

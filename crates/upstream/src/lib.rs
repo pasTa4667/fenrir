@@ -8,15 +8,22 @@
 //! drops datagrams from anyone else (RFC 5452 §§9.1, 10). A reply is accepted only if its ID
 //! and question match too; anything else is ignored and the wait goes on until the deadline.
 //!
-//! [`Transport`] is how bytes travel to one server. Everything runs on one thread
+//! [`Transport`] is how bytes travel to one server; [`Resolve`] is how an answer is obtained,
+//! and [`Forwarder`] implements it by asking upstreams in turn until one answers or the total
+//! deadline passes. The upstream query is built from the [`QueryKey`](fenrir_dns_wire::QueryKey),
+//! never copied from the client. Everything runs on one thread
 //! (ADR-001): no locks, no `Send` bounds, and every wait has a deadline. The contract is
 //! `SPEC-upstream.md`.
 
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
 
+mod forwarder;
+mod resolve;
 mod transport;
 mod udp;
 
+pub use forwarder::{Forwarder, ForwarderOptions};
+pub use resolve::{Resolve, ResolveError, ResolveMeta, RouteId};
 pub use transport::{Transport, UpstreamError};
 pub use udp::UdpTransport;
