@@ -12,6 +12,7 @@
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
 
+mod blocked;
 mod edns;
 mod header;
 mod key;
@@ -21,6 +22,7 @@ mod request;
 mod response;
 mod rr;
 
+pub use blocked::{BlockedAnswer, BlockedReply, write_blocked};
 pub use edns::Edns;
 pub use header::{Header, ParseError};
 pub use key::QueryKey;

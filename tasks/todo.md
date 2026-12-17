@@ -1160,27 +1160,29 @@ any code is written.
 
 **Estimated scope:** S (docs)
 
-### - [ ] M2.7 dns-wire: blocked-answer synthesis
+### - [x] M2.7 dns-wire: blocked-answer synthesis
 
 **Description:** Builds the reply to a blocked query directly in the output buffer: NXDOMAIN,
 NODATA, REFUSED, or address records. Which one a query gets is decided by policy (M2.11).
 This task only builds the bytes.
 
 **Acceptance criteria:**
-- [ ] Per the SPEC-dns-wire amendment:
+- [x] Per the SPEC-dns-wire amendment:
       - the header bits, and the question echoed exactly as the client sent it
       - A → one A record, AAAA → one AAAA record, ANY → both (when both addresses are given)
       - answer names point to the question (`0xC00C`), with the caller's TTL
       - NXDOMAIN and NODATA carry no SOA
-- [ ] Writes only into the caller's cleared, reused `out`. No other allocation
-- [ ] Tests:
+- [x] Writes only into the caller's cleared, reused `out`. No other allocation
+- [x] Tests:
       - every answer kind × qtype (A, AAAA, ANY, TXT, HTTPS)
       - hickory-proto parses every reply and agrees on rcode, flags, records and TTLs
       - a mixed-case question is echoed byte for byte
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire blocked`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire blocked`
+- [x] Gate passes
+
+**Implementation note:** `blocked.rs`: `BlockedAnswer`, `BlockedReply { answer, ttl, payload_size }`, `write_blocked`. The OPT echo (payload + DO) is already here so no commit ever answers an EDNS query without one; M2.8 adds the EDE option. `tests/blocked.rs`: 7 tests, 6 answer kinds × 5 qtypes decoded by hickory, CH class, 253-byte name < 512 B.
 
 **Dependencies:** M2.6
 
