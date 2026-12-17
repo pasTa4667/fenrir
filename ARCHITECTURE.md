@@ -465,7 +465,7 @@ architectural) before the milestone it blocks.
 | A1 | ~~`dyn Resolve` vs native `async fn` in traits~~ **Resolved → [ADR-005](docs/adr/005-resolver-dispatch.md)**: an enum in the daemon, a generic pipeline | — |
 | A2 | ~~Which clients count as "LAN"~~ **Resolved → [ADR-007](docs/adr/007-client-access-local-subnets.md)**: directly connected subnets + `extra_networks`, lazy refresh | — |
 | A3 | ~~Merge key doesn't match the cache key~~ **Resolved → [ADR-008](docs/adr/008-shared-query-key.md)**: one shared `QueryKey` in dns-wire | — |
-| A4 | **Allowlist adlists ("antigravity") in `gravity.bin`.** The ADR-002 layout only models block entries. Needs a second file or a per-entry allow flag | M2 (ADR-002) |
+| A4 | **Allowlist adlists ("antigravity") in `gravity.bin`.** ~~The ADR-002 layout only models block entries.~~ **Decided 2026-12-17 (option c, recorded in ADR-002):** no format change. Allow adlists' domains go into `gravity.bin` like block entries. The snapshot keeps `block_mask` and `allow_mask` over adlist ids: blocked iff `bits & client & block_mask ≠ 0` and `bits & client & allow_mask = 0`. Which lists an antigravity hit overrides follows D1 | M2 (ADR-002) |
 | A5 | **Group scoping for manual allow/deny entries** (exact + regex). In Pi-hole v6 these entries belong to groups; the spec only gives groups to adlists and clients | M4 |
 | A6 | **The query-log name table has no size limit.** The ring is bounded, but the table that stores each domain name once isn't. Needs a way to free names once no logged query refers to them (§7.1.4, 24 h RSS target) | M4 |
 | A7 | **Rate-limit response**: drop UDP / REFUSED TCP, or Pi-hole's behavior (checked as part of D1) | M4 |

@@ -119,6 +119,8 @@ was written and are pinned by `Cargo.lock`.
 - nix: `socket`, `uio` (`recvmsg`/`sendmsg` + control messages), `net` (`getifaddrs`, ADR-007)
 - socket2: `all`
 - clap: `derive`. serde: `derive`. tracing-subscriber: `fmt`, `env-filter`
+- M2 (approved 2026-12-17): xxhash-rust: `xxh3` (it enables nothing by default). memmap2,
+  arc-swap, regex: default features
 
 **Dev tools:**
 - Crates: proptest 1.12, criterion 0.8, libfuzzer-sys 0.4 (in `fuzz/` only, required by cargo-fuzz).

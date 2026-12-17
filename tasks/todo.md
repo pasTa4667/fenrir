@@ -909,13 +909,15 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 - [x] The §6.1 M1 demo passes: answered via upstream over UDP **and** TCP
 - [x] Gate passes. CI green. Every M1 fuzz target ran 10 min clean (CI: Linux verified in
       Docker; hosted CI needs the push)
-- [x] Felix has approved (2026-12-17). Push pending; then start Gate G2
+- [x] Felix has approved (2026-12-17). Pushed 2026-12-17; then start Gate G2
 
 ---
 
 # M2 Sinkhole (outline: detailed at Gate G2)
 
 - [ ] **Gate G2:** D1 FTL v6 research recorded; A4 decided (ADR-002); plan Q7 + Q8 answered → write the detailed M2 tasks here
+      (A4 → option (c), Q7, Q8 and M2 crate features approved 2026-12-17; D1 pending)
+- [ ] dns-server: process pipelined TCP queries concurrently, with a per-connection cap (decision-log #33)
 - [ ] D1 research findings (feeds SPEC-policy)
 - [ ] ADR-002 (+ A4) + `SPEC-blocklist.md`
 - [ ] blocklist: writer (`gravity.bin`, tmp + fsync + rename)

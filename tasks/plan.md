@@ -179,7 +179,11 @@ are recorded in SPEC §3 and §8. Q4: Felix kept CI after discussing why it's ne
 6. **M1 benchmark entry:** the first Pi deploy is in M3. Is a macOS-loopback baseline
    (criterion + `dnsperf` over loopback, clearly marked "not reference hardware") enough for M1?
 
-**Needed at Gate G2:**
+**Needed at Gate G2 (answered 2026-12-17):** Felix approved Q7 and Q8 as proposed. Same day:
+A4 → option (c), no format change (ARCHITECTURE §11); the TCP pipelining fix (decision-log #33)
+becomes **M2's first task**; the M2 crate features are approved (SPEC §3). D1 runs next, and the
+M2 tasks are adjusted to its findings.
+
 7. **M2 demo source:** "a domain from a local list file returns `0.0.0.0`", but list parsing
    (`gravity`) comes in M4. Proposal: `blocklist` gets a builder that takes normalized domains,
    and in M2 the daemon reads plain one-domain-per-line files named in the config. M4's
@@ -204,7 +208,7 @@ recorded, then its tasks get the full Step-4 treatment in `todo.md`.
 **Gate G2:** D1 (check Pi-hole FTL v6 semantics) done; A4 (allowlist adlists, "antigravity",
 in `gravity.bin`) decided in ADR-002; Q7, Q8 answered.
 
-Outline (about 12 tasks): D1 research → ADR-002 + `SPEC-blocklist` → blocklist writer
+Outline (about 13 tasks): TCP pipelining (decision-log #33, RFC 7766 §6.2.1.1) → D1 research → ADR-002 + `SPEC-blocklist` → blocklist writer
 (tmp + fsync + rename) → blocklist reader (mmap, header and checksum check, the one allowed
 `unsafe`) → blocklist property tests + lookup bench → `SPEC-policy` → dns-wire blocked-answer
 synthesis (NULL/NXDOMAIN/NODATA/IP, zero allocations) → policy: exact allow/deny + gravity +
