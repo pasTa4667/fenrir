@@ -9,8 +9,11 @@
 //! reaches the handler, already parsed. A UDP reply larger than the client can take is
 //! replaced by a truncated one (TC=1), and the client retries over TCP (RFC 1035 §4.2.1).
 //!
+//! Over TCP (RFC 7766) each message has a 2-byte length prefix, a connection carries several
+//! queries, and idle or slow connections are closed after a timeout.
+//!
 //! Everything runs on one thread (ADR-001): state is `Rc`/`Cell`, there are no `Send` bounds,
-//! and every resource (in-flight tasks, message sizes) is bounded. The contract is
+//! and every resource (in-flight tasks, connections, message sizes, idle time) is bounded. The contract is
 //! `SPEC-dns-server.md`.
 
 // Network data must never be indexed without a bounds check (SPEC.md §8).
@@ -18,16 +21,19 @@
 
 mod admit;
 mod stats;
+mod tcp;
 mod udp;
 
 use std::cell::Cell;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::rc::Rc;
+use std::time::Duration;
 
 use fenrir_dns_wire::QueryView;
 
 pub use stats::StatsSnapshot;
+pub use tcp::TcpListener;
 pub use udp::UdpListener;
 
 use stats::Stats;
@@ -80,13 +86,17 @@ pub trait Handler {
     async fn handle(&self, req: &Request<'_>, out: &mut Vec<u8>) -> Outcome;
 }
 
-/// Limits and socket settings. Defaults are in SPEC-dns-server §9; the TCP settings join
-/// with M1.18.
+/// Limits and socket settings. Defaults are in SPEC-dns-server §9.
 #[derive(Clone, Debug)]
 pub struct ServerOptions {
     /// Queries being handled at once, shared by all UDP listeners. Beyond it, datagrams are
     /// dropped (the client retries).
     pub udp_in_flight: usize,
+    /// Open TCP connections, shared by all TCP listeners. Beyond it, new ones are closed.
+    pub tcp_connections: usize,
+    /// How long a TCP connection may take to deliver its next complete query (from the end
+    /// of the previous reply), and to accept a reply (RFC 7766 §6.2.3). Default 10 s.
+    pub tcp_idle_timeout: Duration,
     /// Largest UDP reply, whatever size the client advertises (default 1232, DNS Flag Day
     /// 2020: avoids IP fragmentation). Used within 512..=4096.
     pub max_udp_payload: u16,
@@ -100,6 +110,8 @@ impl Default for ServerOptions {
     fn default() -> Self {
         Self {
             udp_in_flight: 512,
+            tcp_connections: 64,
+            tcp_idle_timeout: Duration::from_secs(10),
             max_udp_payload: 1232,
             recv_buffer_size: None,
             send_buffer_size: None,
@@ -113,6 +125,7 @@ struct Shared<H> {
     options: ServerOptions,
     stats: Stats,
     udp_in_flight: Rc<Cell<usize>>,
+    tcp_connections: Rc<Cell<usize>>,
 }
 
 /// One handler plus its listeners. Bind every socket first, then `run` each listener as a
@@ -130,6 +143,7 @@ impl<H: Handler + 'static> Server<H> {
                 options,
                 stats: Stats::default(),
                 udp_in_flight: Rc::new(Cell::new(0)),
+                tcp_connections: Rc::new(Cell::new(0)),
             }),
         }
     }
@@ -139,8 +153,32 @@ impl<H: Handler + 'static> Server<H> {
         UdpListener::bind(Rc::clone(&self.shared), addr)
     }
 
+    /// Binds a TCP listener. Must be called inside the runtime (it registers the socket).
+    pub fn bind_tcp(&self, addr: SocketAddr) -> io::Result<TcpListener<H>> {
+        TcpListener::bind(Rc::clone(&self.shared), addr)
+    }
+
     /// Current counter values.
     pub fn stats(&self) -> StatsSnapshot {
         self.shared.stats.snapshot()
+    }
+}
+
+/// One unit of a capped resource (a UDP task, a TCP connection). Dropping it frees the unit,
+/// also when its task is cancelled (e.g. at shutdown).
+struct Slot(Rc<Cell<usize>>);
+
+impl Slot {
+    fn acquire(count: &Rc<Cell<usize>>, max: usize) -> Option<Self> {
+        (count.get() < max).then(|| {
+            count.set(count.get() + 1);
+            Self(Rc::clone(count))
+        })
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.set(self.0.get().saturating_sub(1));
     }
 }

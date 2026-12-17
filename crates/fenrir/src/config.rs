@@ -25,10 +25,14 @@ pub struct Config {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerConfig {
-    /// Addresses to serve DNS on.
+    /// Addresses to serve DNS on, over UDP and TCP.
     pub listen: Vec<SocketAddr>,
     /// UDP queries handled at once.
     pub udp_in_flight: usize,
+    /// Open TCP connections at once.
+    pub tcp_connections: usize,
+    /// TCP idle timeout (RFC 7766 §6.2.3).
+    pub tcp_idle_timeout_ms: u64,
     /// Largest UDP reply in bytes, 512..=4096.
     pub max_udp_payload: u16,
 }
@@ -41,6 +45,8 @@ impl Default for ServerConfig {
                 SocketAddr::from(([0_u16; 8], 53)),
             ],
             udp_in_flight: 512,
+            tcp_connections: 64,
+            tcp_idle_timeout_ms: 10_000,
             max_udp_payload: 1232,
         }
     }
@@ -69,6 +75,13 @@ impl Default for UpstreamConfig {
             total_deadline_ms: 4_000,
             max_outstanding: 256,
         }
+    }
+}
+
+impl ServerConfig {
+    /// `tcp_idle_timeout_ms` as a duration.
+    pub fn tcp_idle_timeout(&self) -> Duration {
+        Duration::from_millis(self.tcp_idle_timeout_ms)
     }
 }
 
@@ -149,6 +162,14 @@ impl Config {
             "server.udp_in_flight must be at least 1"
         );
         ensure!(
+            s.tcp_connections >= 1,
+            "server.tcp_connections must be at least 1"
+        );
+        ensure!(
+            s.tcp_idle_timeout_ms >= 1,
+            "server.tcp_idle_timeout_ms must be at least 1"
+        );
+        ensure!(
             (512..=4096).contains(&s.max_udp_payload),
             "server.max_udp_payload must be within 512..=4096"
         );
@@ -186,6 +207,8 @@ mod tests {
         assert_eq!(c.server.listen.len(), 2);
         assert_eq!(c.server.udp_in_flight, 512);
         assert_eq!(c.server.max_udp_payload, 1232);
+        assert_eq!(c.server.tcp_connections, 64);
+        assert_eq!(c.server.tcp_idle_timeout(), Duration::from_secs(10));
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -205,6 +228,8 @@ mod tests {
             listen = ["127.0.0.1:1053"]
             udp_in_flight = 8
             max_udp_payload = 4096
+            tcp_connections = 2
+            tcp_idle_timeout_ms = 300
             [upstream]
             servers = ["192.0.2.1", "192.0.2.2:5353", "[2001:db8::1]:54"]
             attempt_timeout_ms = 10
@@ -218,6 +243,8 @@ mod tests {
         assert_eq!(c.server.listen, ["127.0.0.1:1053".parse().unwrap()]);
         assert_eq!(c.server.udp_in_flight, 8);
         assert_eq!(c.server.max_udp_payload, 4096);
+        assert_eq!(c.server.tcp_connections, 2);
+        assert_eq!(c.server.tcp_idle_timeout(), Duration::from_millis(300));
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -241,6 +268,11 @@ mod tests {
             ("[server]\nlisten = []", "server.listen"),
             ("[server]\nudp_in_flight = 0", "server.udp_in_flight"),
             ("[server]\nmax_udp_payload = 511", "server.max_udp_payload"),
+            ("[server]\ntcp_connections = 0", "server.tcp_connections"),
+            (
+                "[server]\ntcp_idle_timeout_ms = 0",
+                "server.tcp_idle_timeout_ms",
+            ),
             ("[server]\nmax_udp_payload = 4097", "server.max_udp_payload"),
             ("[upstream]\nservers = []", "upstream.servers"),
             (

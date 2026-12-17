@@ -4,7 +4,6 @@
 //! allocation. Each admitted query is copied and handled in its own local task, so a slow
 //! upstream never delays other clients. The number of such tasks is capped.
 
-use std::cell::Cell;
 use std::io;
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -16,7 +15,7 @@ use tracing::{debug, info, trace};
 
 use crate::admit::{Admission, admit};
 use crate::stats::bump;
-use crate::{Handler, MAX_QUERY_LEN, Outcome, Protocol, Request, Shared};
+use crate::{Handler, MAX_QUERY_LEN, Outcome, Protocol, Request, Shared, Slot};
 
 /// A bound UDP socket, ready to [`run`](Self::run).
 pub struct UdpListener<H> {
@@ -92,7 +91,8 @@ impl<H: Handler + 'static> UdpListener<H> {
             }
             Admission::Handle(query) => {
                 trace!(%client, qname = query.qname().as_str(), qtype = query.qtype(), "query");
-                let Some(slot) = InFlight::acquire(&self.shared) else {
+                let in_flight = &self.shared.udp_in_flight;
+                let Some(slot) = Slot::acquire(in_flight, self.shared.options.udp_in_flight) else {
                     bump(&stats.udp_overload);
                     trace!(%client, "in-flight cap reached, dropped");
                     return;
@@ -120,7 +120,7 @@ struct Task<H> {
 }
 
 impl<H: Handler> Task<H> {
-    async fn run(self, _slot: InFlight) {
+    async fn run(self, _slot: Slot) {
         // The receive loop's view borrowed its shared buffer; derive one from our copy.
         // Same bytes, so this succeeds; an `Err` would still just drop the query.
         let Ok(query) = QueryView::parse(&self.packet) else {
@@ -160,24 +160,4 @@ fn udp_limit(query: &QueryView<'_>, max_udp_payload: u16) -> usize {
         .edns()
         .map_or(512, |e| e.udp_payload_size.clamp(512, max));
     usize::from(limit)
-}
-
-/// One slot of the UDP in-flight cap. Dropping it frees the slot, also when the task is
-/// cancelled (e.g. at shutdown).
-struct InFlight(Rc<Cell<usize>>);
-
-impl InFlight {
-    fn acquire<H>(shared: &Shared<H>) -> Option<Self> {
-        let count = &shared.udp_in_flight;
-        (count.get() < shared.options.udp_in_flight).then(|| {
-            count.set(count.get() + 1);
-            Self(Rc::clone(count))
-        })
-    }
-}
-
-impl Drop for InFlight {
-    fn drop(&mut self) {
-        self.0.set(self.0.get().saturating_sub(1));
-    }
 }

@@ -4,7 +4,7 @@
 use std::net::SocketAddr;
 
 use anyhow::Context;
-use fenrir_dns_server::{Server, ServerOptions, UdpListener};
+use fenrir_dns_server::{Server, ServerOptions, TcpListener, UdpListener};
 use fenrir_dns_wire::QueryKey;
 use fenrir_upstream::{Forwarder, ForwarderOptions, Transport, UdpTransport, UpstreamError};
 use tokio::runtime::{Builder, LocalOptions};
@@ -44,6 +44,7 @@ type Handler = ForwardHandler<Resolver>;
 /// Every socket bound, ready to [`run`](Self::run).
 pub struct Daemon {
     udp: Vec<UdpListener<Handler>>,
+    tcp: Vec<TcpListener<Handler>>,
 }
 
 impl Daemon {
@@ -65,22 +66,28 @@ impl Daemon {
         );
         let options = ServerOptions {
             udp_in_flight: config.server.udp_in_flight,
+            tcp_connections: config.server.tcp_connections,
+            tcp_idle_timeout: config.server.tcp_idle_timeout(),
             max_udp_payload: config.server.max_udp_payload,
             ..ServerOptions::default()
         };
         let handler = ForwardHandler::new(forwarder, config.server.max_udp_payload);
         let server = Server::new(handler, options);
-        let udp = config
-            .server
-            .listen
-            .iter()
-            .map(|&addr| {
+        let (mut udp, mut tcp) = (Vec::new(), Vec::new());
+        for &addr in &config.server.listen {
+            let u = server
+                .bind_udp(addr)
+                .with_context(|| format!("binding UDP {addr}"))?;
+            // Same port as UDP, also when the config says port 0 (tests).
+            let addr = u.local_addr();
+            tcp.push(
                 server
-                    .bind_udp(addr)
-                    .with_context(|| format!("binding UDP {addr}"))
-            })
-            .collect::<anyhow::Result<_>>()?;
-        Ok(Self { udp })
+                    .bind_tcp(addr)
+                    .with_context(|| format!("binding TCP {addr}"))?,
+            );
+            udp.push(u);
+        }
+        Ok(Self { udp, tcp })
     }
 
     /// The bound UDP addresses (real ports when the config said port 0).
@@ -88,11 +95,19 @@ impl Daemon {
         self.udp.iter().map(UdpListener::local_addr).collect()
     }
 
+    /// The bound TCP addresses: the same as [`udp_addrs`](Self::udp_addrs).
+    pub fn tcp_addrs(&self) -> Vec<SocketAddr> {
+        self.tcp.iter().map(TcpListener::local_addr).collect()
+    }
+
     /// Serves until this future is dropped; dropping it stops every listener.
     pub async fn run(self) {
         let mut listeners = JoinSet::new();
         for udp in self.udp {
             listeners.spawn_local(udp.run());
+        }
+        for tcp in self.tcp {
+            listeners.spawn_local(tcp.run());
         }
         while listeners.join_next().await.is_some() {}
     }

@@ -9,76 +9,19 @@
     reason = "test-only crate: a panic is a failed test, as clippy.toml allows in #[test] fns"
 )]
 
-use std::cell::Cell;
+mod common;
+
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Duration;
 
-use fenrir_dns_server::{Handler, Outcome, Request, Server, ServerOptions};
-use fenrir_dns_wire::{Rcode, write_error_response};
+use common::{State, TestHandler};
+use fenrir_dns_server::{Server, ServerOptions};
 use fenrir_testkit::{QueryBuilder, query_bytes};
 use hickory_proto::op::Edns;
 use hickory_proto::op::{Message, ResponseCode};
 use tokio::net::UdpSocket;
-use tokio::sync::Notify;
 use tokio::time::timeout;
-
-/// Shared with the test: counts calls, and lets `slow.test` block until released.
-#[derive(Default)]
-struct State {
-    calls: Cell<u32>,
-    started: Notify,
-    release: Notify,
-}
-
-struct TestHandler(Rc<State>);
-
-impl Handler for TestHandler {
-    async fn handle(&self, req: &Request<'_>, out: &mut Vec<u8>) -> Outcome {
-        self.0.calls.set(self.0.calls.get() + 1);
-        match req.query.qname().as_str() {
-            "drop.test" => return Outcome::Drop,
-            "short.test" => {
-                out.extend_from_slice(&[0; 4]);
-                return Outcome::Reply;
-            }
-            "slow.test" => {
-                self.0.started.notify_one();
-                self.0.release.notified().await;
-            }
-            name => {
-                if let Some(size) = name
-                    .strip_prefix("big")
-                    .and_then(|n| n.strip_suffix(".test"))
-                {
-                    reply_of_size(req, size.parse().unwrap(), out);
-                    return Outcome::Reply;
-                }
-            }
-        }
-        write_error_response(&req.query, Rcode::NoError, out).unwrap();
-        Outcome::Reply
-    }
-}
-
-/// A NOERROR reply of exactly `size` bytes: header, question, one TXT answer.
-fn reply_of_size(req: &Request<'_>, size: usize, out: &mut Vec<u8>) {
-    write_error_response(&req.query, Rcode::NoError, out).unwrap();
-    out.truncate(req.query.question_end()); // drop any OPT: answers come first
-    out[7] = 1; // ANCOUNT
-    out[11] = 0; // ARCOUNT
-    let rdlen = size - out.len() - 12;
-    out.extend_from_slice(&[0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60]);
-    out.extend_from_slice(&u16::try_from(rdlen).unwrap().to_be_bytes());
-    let mut left = rdlen;
-    while left > 0 {
-        let chunk = (left - 1).min(255);
-        out.push(u8::try_from(chunk).unwrap());
-        out.extend(std::iter::repeat_n(b'x', chunk));
-        left -= chunk + 1;
-    }
-    assert_eq!(out.len(), size);
-}
 
 /// `QueryBuilder::new(name, 16).id(id).edns(1232, dnssec_ok)` with the OPT's raw payload size
 /// and version patched (hickory would raise a size under 512).

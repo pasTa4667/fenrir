@@ -73,6 +73,9 @@ impl Daemon {
 pub fn serve(config: Config) -> anyhow::Result<()>;       // LocalRuntime + Ctrl-C
 ```
 
+Each `listen` address gets a UDP listener and, from M1.18, a TCP listener on the UDP
+listener's resolved address, so port 0 (tests) gives one shared port.
+
 `serve` builds `tokio::runtime::Builder::new_current_thread().enable_all()
 .build_local(..)`, binds everything before serving (a bind error exits 1 at once), then
 runs the listeners until SIGINT or SIGTERM and returns. Tests call `Daemon::bind` + `run`

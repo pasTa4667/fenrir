@@ -7,6 +7,8 @@ use std::cell::Cell;
 pub struct StatsSnapshot {
     /// UDP datagrams received.
     pub udp_received: u64,
+    /// TCP connections accepted (within the cap).
+    pub tcp_accepted: u64,
     /// Messages under 12 bytes or over `MAX_QUERY_LEN`, dropped.
     pub short_or_oversize: u64,
     /// Responses (QR=1) dropped.
@@ -19,6 +21,10 @@ pub struct StatsSnapshot {
     pub truncated: u64,
     /// UDP queries dropped because `udp_in_flight` was reached.
     pub udp_overload: u64,
+    /// TCP connections closed at once because `tcp_connections` was reached.
+    pub tcp_rejected: u64,
+    /// TCP connections closed because a frame or a write took longer than the idle timeout.
+    pub tcp_idle_closed: u64,
     /// Handler replies under 12 bytes, not sent.
     pub bad_handler_reply: u64,
     /// Socket receive or send errors.
@@ -28,12 +34,15 @@ pub struct StatsSnapshot {
 #[derive(Default)]
 pub(crate) struct Stats {
     pub(crate) udp_received: Cell<u64>,
+    pub(crate) tcp_accepted: Cell<u64>,
     pub(crate) short_or_oversize: Cell<u64>,
     pub(crate) response_dropped: Cell<u64>,
     pub(crate) formerr: Cell<u64>,
     pub(crate) badvers: Cell<u64>,
     pub(crate) truncated: Cell<u64>,
     pub(crate) udp_overload: Cell<u64>,
+    pub(crate) tcp_rejected: Cell<u64>,
+    pub(crate) tcp_idle_closed: Cell<u64>,
     pub(crate) bad_handler_reply: Cell<u64>,
     pub(crate) io_errors: Cell<u64>,
 }
@@ -47,12 +56,15 @@ impl Stats {
     pub(crate) fn snapshot(&self) -> StatsSnapshot {
         StatsSnapshot {
             udp_received: self.udp_received.get(),
+            tcp_accepted: self.tcp_accepted.get(),
             short_or_oversize: self.short_or_oversize.get(),
             response_dropped: self.response_dropped.get(),
             formerr: self.formerr.get(),
             badvers: self.badvers.get(),
             truncated: self.truncated.get(),
             udp_overload: self.udp_overload.get(),
+            tcp_rejected: self.tcp_rejected.get(),
+            tcp_idle_closed: self.tcp_idle_closed.get(),
             bad_handler_reply: self.bad_handler_reply.get(),
             io_errors: self.io_errors.get(),
         }

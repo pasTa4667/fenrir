@@ -597,26 +597,37 @@ CLASS), forwarder checks OPT + DO upstream, 4 handler tests, 2 end-to-end. Manua
 
 **Estimated scope:** S
 
-### - [ ] M1.18 dns-server: TCP listener (RFC 7766)
+### - [x] M1.18 dns-server: TCP listener (RFC 7766)
 
 **Description:** DNS over TCP: messages with a 2-byte length prefix, several queries per
 connection, and idle timeouts. A bounded number of connections keeps resource use fixed.
 
 **Acceptance criteria:**
-- [ ] The accept loop enforces the connection cap: connections over the cap are closed
+- [x] The accept loop enforces the connection cap: connections over the cap are closed
       immediately. Each connection is one `spawn_local` task, using the same `Handler` as UDP
-- [ ] 2-byte length framing (RFC 7766 §8). Several queries on one connection are answered in
+- [x] 2-byte length framing (RFC 7766 §8). Several queries on one connection are answered in
       order. A length under 12 closes the connection. TCP replies are never truncated
-- [ ] The idle timeout (RFC 7766 §6.2.3) also limits slow or partial frames
-- [ ] Tests:
+- [x] The idle timeout (RFC 7766 §6.2.3) also limits slow or partial frames
+- [x] Tests:
       - 2 queries on one connection
       - an idle connection closes (`tokio::time::pause`)
       - the cap is enforced
       - a garbage length closes the connection
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server --test tcp`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-server --test tcp`
+- [x] Gate passes
+
+**Implementation note:** `tcp.rs` per SPEC-dns-server §6: socket2 (`SO_REUSEADDR`,
+`IPV6_V6ONLY`, backlog 128), `TCP_NODELAY`, a task per connection under the `tcp_connections`
+cap (the UDP in-flight guard became a shared `Slot`), accept errors pause 100 ms. Each frame
+has one deadline (idle timeout) from the previous reply to its last byte; writes get their
+own. Same admission rules as UDP (`admit`), drops close the connection, FORMERR keeps it open,
+replies > 65,535 → SERVFAIL. `Request.local` is the stream's local address. Tests share a
+`tests/common` handler with `udp.rs`; 8 TCP tests use real time with 200 ms timeouts (decision
+#5) instead of `tokio::time::pause`; 20 repeated runs, no flakes. Daemon: TCP on every `listen`
+address at the UDP port, `server.tcp_connections` / `tcp_idle_timeout_ms`, e2e
+`tests/forward_tcp.rs`. Manual: `dig +tcp @127.0.0.1 -p 1053 example.com AAAA` answered.
 
 **Dependencies:** M1.9
 
