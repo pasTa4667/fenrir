@@ -923,7 +923,7 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 
 ## Phase G: TCP pipelining
 
-### - [ ] M2.1 dns-server: concurrent pipelined TCP queries
+### - [x] M2.1 dns-server: concurrent pipelined TCP queries
 
 **Description:** RFC 7766 §6.2.1.1 says servers SHOULD process pipelined queries concurrently,
 and they MAY reply out of order. M1 handles a connection's queries one at a time, so `dnsperf
@@ -931,19 +931,19 @@ and they MAY reply out of order. M1 handles a connection's queries one at a time
 runs up to a per-connection cap of queries at once, and writes each reply as soon as it's ready.
 
 **Acceptance criteria:**
-- [ ] SPEC-dns-server decision 5 and §6 are updated to the approved direction, settling the
+- [x] SPEC-dns-server decision 5 and §6 are updated to the approved direction, settling the
       M2.1 row of plan §10.5: the cap, out-of-order replies, one writer at a time, and the
       idle-timeout and EOF rules
-- [ ] Reading pauses while the cap is reached (backpressure, no unbounded buffering). Replies
+- [x] Reading pauses while the cap is reached (backpressure, no unbounded buffering). Replies
       are always whole frames, never interleaved
-- [ ] Each query still goes through `admit` and the same `Handler`. A handler `Drop` sends
+- [x] Each query still goes through `admit` and the same `Handler`. A handler `Drop` sends
       nothing for that query and keeps the connection open
-- [ ] EOF from the client lets in-flight queries finish and their replies go out. A write error
+- [x] EOF from the client lets in-flight queries finish and their replies go out. A write error
       or the idle timeout cancels every query on that connection. The idle timeout doesn't fire
       while a query is in flight
-- [ ] The global `tcp_connections` cap is unchanged, so total in-flight work is bounded by
+- [x] The global `tcp_connections` cap is unchanged, so total in-flight work is bounded by
       connections × per-connection cap. No new crate
-- [ ] Tests:
+- [x] Tests:
       - a slow first query and a fast second one → the second reply arrives first
       - with cap N, query N+1 doesn't start until one finishes
       - 50 pipelined queries → 50 whole, matching replies
@@ -951,10 +951,17 @@ runs up to a per-connection cap of queries at once, and writes each reply as soo
       - a slow query outlives the idle timeout without the connection closing
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server --test tcp`, run 20 times without a flake
-- [ ] Gate passes
-- [ ] Manual: rerun the M1 `dnsperf -m tcp` load against the dev daemon. The average should be
+- [x] `cargo test -p fenrir-dns-server --test tcp`, run 20 times without a flake
+- [x] Gate passes
+- [x] Manual: rerun the M1 `dnsperf -m tcp` load against the dev daemon. The average should be
       close to UDP's (~34 ms). Record it as an addendum in `bench/results/2026-12-17-M1.md`
+
+**Implementation note:** `tcp_queries_per_connection` (default 16) lives in
+`ServerOptions` only, not in `fenrir.toml` (decision-log #36). A fixed `2 + 4096`-byte
+reassembly buffer makes reading cancel-safe inside `select!`; queries run in a `JoinSet`
+(aborted when the connection closes); the connection task is the only writer. 20 runs of
+`--test tcp`, no flakes. dnsperf `-m tcp -Q 50`: avg 32.4 ms (M1: 2.89 s), addendum in
+`bench/results/2026-12-17-M1.md`.
 
 **Dependencies:** None (builds on M1.18)
 
@@ -966,8 +973,8 @@ runs up to a per-connection cap of queries at once, and writes each reply as soo
 of 1 first, then concurrency.
 
 ### - [ ] Checkpoint G: TCP pipelining
-- [ ] Gate passes. `dnsperf -m tcp` shows no head-of-line blocking
-- [ ] Felix has reviewed → push, CI green
+- [x] Gate passes. `dnsperf -m tcp` shows no head-of-line blocking (32.4 ms avg)
+- [ ] Felix has reviewed → push, CI green (not pushed: decision-log #35)
 
 ## Phase H: Blocklist
 

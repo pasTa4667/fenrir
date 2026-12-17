@@ -44,3 +44,18 @@ first task (tasks/todo.md).
 | 32 | M1.25 | The dnsperf runs go through Quad9 (no cache in M1), so the load was capped at 100 QPS UDP / 50 QPS TCP to avoid hammering a public resolver. Latency is mostly the internet round trip. | bench/results/2026-12-17-M1.md |
 | 33 | M1.25 | **Review needed:** dnsperf over TCP shows head-of-line blocking (avg 2.9 s), because SPEC-dns-server decision 5 processes a connection's queries sequentially. Stub clients (`dig +tcp`) are unaffected. Not changed: it's an approved design whose "revisit with data" moment is now. Proposal: process pipelined queries concurrently, up to a small per-connection cap, writing replies as they finish (RFC 7766 §6.2.1.1). | SPEC-dns-server §11a |
 | 34 | M1.25 | `Daemon::stats()` from SPEC-daemon §4 was not built (nothing reads it before the M5 API); the spec now says so. | SPEC-daemon §4 |
+
+# Decision log: autonomous M2 run
+
+Decisions taken without asking during the autonomous M2 run (`/build auto`, started
+2026-12-17). Felix approved "the current outstanding decisions" (the module-spec decisions
+listed in plan §10.5, settled by the spec tasks M2.2, M2.6 and M2.12) and asked for every
+other decision to be logged here for review after M2. Same rules as the M1 run (#2, #3): no
+pushes, and each task is committed once its gate passes.
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 35 | all | **No pushes** at checkpoints G–J (same reason as #2). Every checkpoint's push and hosted-CI check is left for Felix. | tasks/todo.md checkpoint notes |
+| 36 | M2.1 | Per-connection cap **16**, as `ServerOptions::tcp_queries_per_connection` only (not a `fenrir.toml` key: nothing needs to tune it yet; 0 is treated as 1). Mechanism: `JoinSet::spawn_local` plus a `select!` loop; no new crate. | SPEC-dns-server §6, §9 |
+| 37 | M2.1 | EOF **inside** a partial frame is treated like EOF between frames: the partial frame is discarded, queries in flight still finish and get their replies. A §4 close rule (bad length, QR=1), read/write error or write timeout cancels everything in flight. Server-generated replies (FORMERR, BADVERS, REFUSED) are written inline, not as tasks, so they don't use a cap slot. | SPEC-dns-server §6 |
+| 38 | M2.1 | The idle timeout runs only while nothing is in flight and restarts on each completed frame or finished query. The M1 test "two queries answered in order" became "both answered" (matched by ID): out-of-order replies are now allowed by the spec, not a weakened assertion. | tests/tcp.rs |

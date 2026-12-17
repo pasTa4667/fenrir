@@ -100,6 +100,9 @@ pub struct ServerOptions {
     /// How long a TCP connection may take to deliver its next complete query (from the end
     /// of the previous reply), and to accept a reply (RFC 7766 §6.2.3). Default 10 s.
     pub tcp_idle_timeout: Duration,
+    /// Queries one TCP connection may have in flight at once (RFC 7766 §6.2.1.1). At the
+    /// cap, the connection stops reading until one finishes. Default 16; 0 counts as 1.
+    pub tcp_queries_per_connection: usize,
     /// Largest UDP reply, whatever size the client advertises (default 1232, DNS Flag Day
     /// 2020: avoids IP fragmentation). Used within 512..=4096.
     pub max_udp_payload: u16,
@@ -115,6 +118,7 @@ impl Default for ServerOptions {
             udp_in_flight: 512,
             tcp_connections: 64,
             tcp_idle_timeout: Duration::from_secs(10),
+            tcp_queries_per_connection: 16,
             max_udp_payload: 1232,
             recv_buffer_size: None,
             send_buffer_size: None,

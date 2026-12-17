@@ -295,7 +295,7 @@ Planned after M4 (api, cli, systemd/privilege drop, dhcp, encrypted upstream, re
 Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 
 **Phase G: TCP pipelining**
-- [ ] M2.1 dns-server: concurrent pipelined TCP queries (decision-log #33)
+- [x] M2.1 dns-server: concurrent pipelined TCP queries (decision-log #33)
 
 **Checkpoint G:** `dnsperf -m tcp` no longer shows head-of-line blocking → push.
 

@@ -17,6 +17,7 @@ handler writes. It knows nothing about blocking, caching or upstreams.
 | M1.18 | TCP listener (RFC 7766) |
 | M1.20 | Reply from the arrival address (`IP_PKTINFO` / `IPV6_RECVPKTINFO`) |
 | M1.21 | Client ACL (ADR-007) |
+| M2.1 | Concurrent pipelined TCP queries (RFC 7766 §6.2.1.1) |
 | M4 | Per-client rate limit; server-side outcome events for the query log |
 
 Invariants: all state is runtime-local (ADR-001), no locks, no `Send` bounds.
@@ -174,20 +175,32 @@ pub fn write_truncated(q: &QueryView<'_>, out: &mut Vec<u8>);
 connection is closed at once and `tcp_rejected` counted. An accept error (e.g. `EMFILE`)
 is counted and followed by a 100 ms pause, so fd exhaustion doesn't spin the thread.
 
-**Connection task:** reads a 2-byte big-endian length, then exactly that many bytes
-(RFC 7766 §8), applies §4, calls the handler, and writes the prefix + reply in one
-`write_all` from a reused per-connection buffer, so they leave in one segment (§8).
-Replies are never truncated. Queries on one connection are answered **sequentially, in
-order**. RFC 7766 §6.2.1.1 says servers SHOULD process pipelined queries concurrently;
-stub clients rarely pipeline, so M1 keeps the simple form and revisits only with data.
+**Connection task (M2.1: pipelined, RFC 7766 §6.2.1.1):** reads 2-byte big-endian length
+prefixes and their messages (RFC 7766 §8) into one fixed reassembly buffer of
+`2 + MAX_QUERY_LEN` bytes, applies §4 to each complete frame, and runs every query that
+reaches the handler as its own local task (a `JoinSet`, no new crate). Up to
+`tcp_queries_per_connection` queries (default 16) run at once; at the cap the task stops
+reading until one finishes (backpressure: unread input stays in the kernel's socket
+buffer, and the reassembly buffer never holds more than one frame). Replies are written
+**as they finish, possibly out of order** (RFC 7766 §6.2.1.1 MAY; clients match by ID),
+by the connection task alone: prefix + reply in one `write_all` from a reused buffer, one
+write at a time, so frames are never interleaved and leave in one segment (§8). Replies
+are never truncated. Server-generated replies (FORMERR, BADVERS, REFUSED) are written
+inline, without a task. A handler `Drop` sends nothing for that query and keeps the
+connection open.
 
-**Timeouts (RFC 7766 §6.2.3):** `tcp_idle_timeout` (10 s) bounds the wait for each
-complete frame, from the end of the previous reply to the last byte of the next query.
-That one deadline covers both idle clients and slow-loris partial frames. Writing a reply
-has the same deadline. Expiry closes the connection (`tcp_idle_closed`). EOF between
-frames is a normal close; EOF inside a frame is a silent close. The task never waits on
-the handler and the socket at the same time, so one connection has at most one
-handler call in flight.
+**Timeouts (RFC 7766 §6.2.3):** `tcp_idle_timeout` (10 s) runs only while **no query is
+in flight**: from the last completed frame or reply to the last byte of the next query.
+That one deadline covers idle clients and slow-loris partial frames; a slow upstream
+can't make it fire. Writing a reply has the same deadline (a client that stops reading).
+Expiry closes the connection (`tcp_idle_closed`).
+
+**Closing:** EOF from the client (also inside a partial frame, which is discarded)
+stops reading; queries in flight finish and their replies go out, then the connection
+closes. A read error, a write error, a write timeout or a §4 close rule (bad length,
+QR=1) closes at once and cancels every query still in flight on that connection (the
+`JoinSet` aborts them on drop). The global `tcp_connections` cap is unchanged, so total
+TCP work is bounded by `tcp_connections × tcp_queries_per_connection` (64 × 16).
 
 ## 7. Arrival address (M1.20, ⚠ risk)
 
@@ -244,6 +257,7 @@ a denied connection gets REFUSED for its first parseable query and is closed.
 | `udp_in_flight` | 512 | Home LAN (≤ 50 devices). dnsmasq's comparable limit is 150. ~4 MiB worst case |
 | `tcp_connections` | 64 | Few clients use TCP; bounds fds and buffers |
 | `tcp_idle_timeout` | 10 s | RFC 7766 §6.2.3 wants seconds, not minutes, under load |
+| `tcp_queries_per_connection` | 16 | M2.1: pipelining without one client monopolizing the thread. `ServerOptions` only, not in `fenrir.toml` (0 is treated as 1) |
 | `max_udp_payload` | 1232 | DNS Flag Day 2020; avoids IP fragmentation |
 | `MAX_QUERY_LEN` | 4096 (const) | §4 rule 1 |
 | socket buffers | OS default | Tune only with measurements |
@@ -283,7 +297,11 @@ can't be bound. Timeouts use `tokio::time::pause` where the code allows it.
 - **M1.16:** 600-byte reply → TC to a non-EDNS client, full to an EDNS-1232 client;
   client size 4000 is clamped to 1232; size 100 is raised to 512; truncated reply
   decodes with hickory, has TC=1 and echoes OPT only when sent; version 1 → BADVERS.
-- **M1.18 `tests/tcp.rs`:** two queries on one connection answered in order; idle
+- **M2.1 `tests/tcp.rs`:** a slow first and a fast second query → the second reply comes
+  first; with cap N, query N+1 isn't started until one finishes; 50 pipelined queries →
+  50 whole matching replies; 3 queries + half-close → 3 replies; a slow query outlives
+  the idle timeout.
+- **M1.18 `tests/tcp.rs`:** two queries on one connection both answered; idle
   close; partial frame times out; cap enforced; length < 12 and > 4096 close; QR=1
   closes; FORMERR keeps the connection open; a 2,000-byte reply arrives untruncated.
 - **M1.20 `tests/pktinfo.rs`:** wildcard socket, query to `127.0.0.1` / `::1` → reply
@@ -312,7 +330,9 @@ Additions to the interfaces above, made while implementing (`decision-log.md`):
 2. **`Request.protocol: Protocol { Udp, Tcp }`**, no size inside (§3).
 3. **Drop vs FORMERR** as in the §4 table. BADVERS in the server (refines SPEC-dns-wire §4).
 4. **Defaults** as in §9, plus the 4,096-byte query cap.
-5. **TCP is sequential** per connection in M1 (§6), a documented SHOULD deviation.
+5. ~~**TCP is sequential** per connection in M1 (§6), a documented SHOULD deviation.~~
+   **Superseded in M2.1** (decision-log #33): pipelined queries run concurrently, up to
+   `tcp_queries_per_connection`, and replies go out as they finish (§6).
 6. **New dns-wire function `write_truncated`** at M1.16 (§5).
 7. **`LocalRuntime` instead of `current_thread` + `LocalSet`** (ADR-001), and the
    axum finding there.

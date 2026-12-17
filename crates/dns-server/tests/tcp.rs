@@ -82,18 +82,121 @@ async fn assert_closed(stream: &mut TcpStream) {
     assert!(matches!(read, Ok(0) | Err(_)), "unexpected data: {read:?}");
 }
 
+/// Polls `cond` every 5 ms until it holds; fails after 5 s.
+async fn wait_until(what: &str, cond: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !cond() {
+        assert!(Instant::now() < deadline, "timed out waiting for: {what}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+// Replies may come out of order since M2.1 (RFC 7766 §6.2.1.1): match them by ID.
 #[tokio::test(flavor = "local")]
-async fn two_queries_on_one_connection_are_answered_in_order() {
+async fn two_queries_on_one_connection_are_both_answered() {
     let h = Harness::default().await;
     let mut s = h.connect().await;
     send(&mut s, &QueryBuilder::new("one.test", 1).id(1).build()).await;
     send(&mut s, &QueryBuilder::new("two.test", 1).id(2).build()).await;
-    let (first, _) = recv(&mut s).await;
-    let (second, _) = recv(&mut s).await;
-    assert_eq!((first.metadata.id, second.metadata.id), (1, 2));
-    assert_eq!(second.queries[0].name().to_ascii(), "two.test.");
+    let (a, _) = recv(&mut s).await;
+    let (b, _) = recv(&mut s).await;
+    let mut got = [
+        (a.metadata.id, a.queries[0].name().to_ascii()),
+        (b.metadata.id, b.queries[0].name().to_ascii()),
+    ];
+    got.sort();
+    assert_eq!(got, [(1, "one.test.".into()), (2, "two.test.".into())]);
     assert_eq!(h.state.protocol.get(), Some(Protocol::Tcp));
     assert_eq!(h.server.stats().tcp_accepted, 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_fast_query_overtakes_a_slow_one() {
+    let h = Harness::default().await;
+    let mut s = h.connect().await;
+    send(&mut s, &QueryBuilder::new("slow.test", 1).id(1).build()).await;
+    send(&mut s, &QueryBuilder::new("fast.test", 1).id(2).build()).await;
+    assert_eq!(recv(&mut s).await.0.metadata.id, 2);
+    h.state.release.notify_one();
+    assert_eq!(recv(&mut s).await.0.metadata.id, 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn the_per_connection_cap_holds_back_the_next_query() {
+    let options = ServerOptions {
+        tcp_queries_per_connection: 2,
+        ..ServerOptions::default()
+    };
+    let h = Harness::start(options).await;
+    let mut s = h.connect().await;
+    send(&mut s, &QueryBuilder::new("slow.test", 1).id(1).build()).await;
+    send(&mut s, &QueryBuilder::new("slow.test", 1).id(2).build()).await;
+    send(&mut s, &QueryBuilder::new("fast.test", 1).id(3).build()).await;
+    wait_until("two slow queries started", || h.state.calls.get() == 2).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(h.state.calls.get(), 2, "query 3 started above the cap");
+    h.state.release.notify_one();
+    let mut ids = vec![recv(&mut s).await.0.metadata.id];
+    ids.push(recv(&mut s).await.0.metadata.id);
+    assert_eq!(h.state.calls.get(), 3);
+    h.state.release.notify_one();
+    ids.push(recv(&mut s).await.0.metadata.id);
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 2, 3]);
+}
+
+#[tokio::test(flavor = "local")]
+async fn fifty_pipelined_queries_get_fifty_whole_replies() {
+    let h = Harness::default().await;
+    let mut s = h.connect().await;
+    let mut burst = Vec::new();
+    for id in 0..50 {
+        let name = if id % 2 == 0 { "big700.test" } else { "a.test" };
+        let q = QueryBuilder::new(name, 16).id(id).build();
+        burst.extend_from_slice(&u16::try_from(q.len()).unwrap().to_be_bytes());
+        burst.extend_from_slice(&q);
+    }
+    s.write_all(&burst).await.unwrap(); // one write: the server sees them back to back
+    let mut ids = Vec::new();
+    for _ in 0..50 {
+        let (reply, len) = recv(&mut s).await;
+        let id = reply.metadata.id;
+        assert_eq!(len == 700, id % 2 == 0, "reply {id} has the wrong size");
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    assert_eq!(ids, (0..50).collect::<Vec<_>>());
+}
+
+#[tokio::test(flavor = "local")]
+async fn half_close_still_gets_every_reply() {
+    let h = Harness::default().await;
+    let mut s = h.connect().await;
+    send(&mut s, &QueryBuilder::new("slow.test", 1).id(1).build()).await;
+    send(&mut s, &QueryBuilder::new("a.test", 1).id(2).build()).await;
+    send(&mut s, &QueryBuilder::new("b.test", 1).id(3).build()).await;
+    s.shutdown().await.unwrap(); // FIN: no more queries
+    wait_until("all three started", || h.state.calls.get() == 3).await;
+    h.state.release.notify_one();
+    let mut ids: Vec<_> = Vec::new();
+    for _ in 0..3 {
+        ids.push(recv(&mut s).await.0.metadata.id);
+    }
+    ids.sort_unstable();
+    assert_eq!(ids, [1, 2, 3]);
+    assert_closed(&mut s).await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_slow_query_outlives_the_idle_timeout() {
+    let h = Harness::start(short_idle()).await;
+    let mut s = h.connect().await;
+    send(&mut s, &QueryBuilder::new("slow.test", 1).id(7).build()).await;
+    wait_until("slow query started", || h.state.calls.get() == 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await; // 2.5 × the idle timeout
+    h.state.release.notify_one();
+    assert_eq!(recv(&mut s).await.0.metadata.id, 7);
+    assert_eq!(h.server.stats().tcp_idle_closed, 0);
 }
 
 #[tokio::test(flavor = "local")]
