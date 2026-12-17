@@ -10,5 +10,8 @@ repository.workspace = true
 [dependencies]
 thiserror.workspace = true
 
+[dev-dependencies]
+hickory-proto.workspace = true
+
 [lints]
 workspace = true

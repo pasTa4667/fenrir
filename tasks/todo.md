@@ -171,24 +171,31 @@ before the backward check in `NameBuf` (no behavior change for `read`). 13 new t
 
 **Estimated scope:** S
 
-### - [ ] M1.6 Reply helpers: error responses, ID patch, question-case restore
+### - [x] M1.6 Reply helpers: error responses, ID patch, question-case restore
 
 **Description:** The small writers every M1 path needs: REFUSED (ACL), FORMERR (bad query),
 SERVFAIL (upstream failure), NOTIMP (opcode ≠ QUERY). Also patching the ID of an upstream
 reply and restoring the client's question letter case. All write into a caller-owned buffer.
 
 **Acceptance criteria:**
-- [ ] `write_error_response(&QueryView, Rcode, &mut Vec<u8>)` follows the spec's rules: copies
+- [x] `write_error_response(&QueryView, Rcode, &mut Vec<u8>)` follows the spec's rules: copies
       the ID, opcode, RD and CD; sets QR=1; copies the question; zeroes the answer, authority
       and additional counts. There is also a header-only FORMERR for queries whose question
       couldn't be parsed
-- [ ] `patch_id` and `restore_question_case` work as specified. `restore_question_case`
+- [x] `patch_id` and `restore_question_case` work as specified. `restore_question_case`
       refuses (returns `false`) when the questions don't match ignoring case
-- [ ] Every output decodes with hickory-proto (dev-dependency) and has the expected fields
+- [x] Every output decodes with hickory-proto (dev-dependency) and has the expected fields
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire response`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire response`
+- [x] Gate passes
+
+**Implementation note:** Also implements `response_matches` (SPEC-dns-wire §5 lists it
+with the M1.6 helpers; M1.11 needs it). The header-only FORMERR is `write_formerr`, which also
+echoes a valid single question when there is one. `QueryView` now keeps the client's encoded
+question bytes, so writers never re-index the packet. Before M1.15 no OPT is emitted and
+`Rcode::BadVers` always returns `EdnsRequired`. 11 `response_*` tests decode every output with
+hickory-proto 0.26 (dev-dependency, as approved). ~475 lines incl. tests (~60% tests).
 
 **Dependencies:** M1.5
 

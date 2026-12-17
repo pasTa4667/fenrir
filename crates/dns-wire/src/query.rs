@@ -13,6 +13,8 @@ use crate::name::{NameBuf, NameError};
 pub struct QueryView<'a> {
     packet: &'a [u8],
     header: Header,
+    /// The encoded question as the client sent it: QNAME (original case), QTYPE, QCLASS.
+    question: &'a [u8],
     qname: NameBuf,
     qtype: u16,
     qclass: u16,
@@ -31,24 +33,15 @@ impl<'a> QueryView<'a> {
         if header.qdcount != 1 {
             return Err(ParseError::QuestionCount(header.qdcount));
         }
-        // No name precedes the first question, so a pointer here could only target header
-        // bytes. A zero jump budget rejects it before it is followed.
-        let (qname, name_end) =
-            NameBuf::read_with_jumps(packet, HEADER_LEN, 0).map_err(|e| match e {
-                NameError::TooManyPointers => ParseError::CompressedQuestion,
-                e => ParseError::Name(e),
-            })?;
-        let [t0, t1, c0, c1] = *packet
-            .get(name_end..)
-            .and_then(<[u8]>::first_chunk::<4>)
-            .ok_or(ParseError::Truncated)?;
+        let q = Question::read(packet)?;
         Ok(Self {
             packet,
             header,
-            qname,
-            qtype: u16::from_be_bytes([t0, t1]),
-            qclass: u16::from_be_bytes([c0, c1]),
-            question_end: name_end + 4,
+            question: packet.get(HEADER_LEN..q.end).ok_or(ParseError::Truncated)?,
+            qname: q.qname,
+            qtype: q.qtype,
+            qclass: q.qclass,
+            question_end: q.end,
         })
     }
 
@@ -82,6 +75,11 @@ impl<'a> QueryView<'a> {
         self.question_end
     }
 
+    /// The encoded question bytes, in the client's original letter case.
+    pub(crate) fn question_bytes(&self) -> &'a [u8] {
+        self.question
+    }
+
     /// The shared cache/merge key (ADR-008). Copies the inline name; no allocation.
     pub fn key(&self) -> QueryKey {
         QueryKey {
@@ -91,6 +89,38 @@ impl<'a> QueryView<'a> {
             dnssec_ok: false,
             checking_disabled: self.header.cd,
         }
+    }
+}
+
+/// The first question of a message, read right after the header.
+pub(crate) struct Question {
+    pub(crate) qname: NameBuf,
+    pub(crate) qtype: u16,
+    pub(crate) qclass: u16,
+    /// Offset just past QCLASS.
+    pub(crate) end: usize,
+}
+
+impl Question {
+    /// Reads the question at offset 12. Doesn't look at the header or QDCOUNT.
+    pub(crate) fn read(packet: &[u8]) -> Result<Self, ParseError> {
+        // No name precedes the first question, so a pointer here could only target header
+        // bytes. A zero jump budget rejects it before it is followed.
+        let (qname, name_end) =
+            NameBuf::read_with_jumps(packet, HEADER_LEN, 0).map_err(|e| match e {
+                NameError::TooManyPointers => ParseError::CompressedQuestion,
+                e => ParseError::Name(e),
+            })?;
+        let [t0, t1, c0, c1] = *packet
+            .get(name_end..)
+            .and_then(<[u8]>::first_chunk::<4>)
+            .ok_or(ParseError::Truncated)?;
+        Ok(Self {
+            qname,
+            qtype: u16::from_be_bytes([t0, t1]),
+            qclass: u16::from_be_bytes([c0, c1]),
+            end: name_end + 4,
+        })
     }
 }
 

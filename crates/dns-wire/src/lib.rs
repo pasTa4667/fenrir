@@ -16,8 +16,13 @@ mod header;
 mod key;
 mod name;
 mod query;
+mod response;
 
 pub use header::{Header, ParseError};
 pub use key::QueryKey;
 pub use name::{NameBuf, NameError};
 pub use query::QueryView;
+pub use response::{
+    Rcode, WriteError, patch_id, response_matches, restore_question_case, write_error_response,
+    write_formerr,
+};
