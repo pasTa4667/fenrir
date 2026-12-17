@@ -66,6 +66,7 @@ flowchart BT
     pipeline --> policy
     pipeline --> cache
     pipeline --> upstream
+    pipeline -- "Handler trait" --> server
     pipeline --> querylog
 
     enc["encrypted-upstream<br/><i>DoT · DoH</i>"] --> upstream

@@ -1325,30 +1325,32 @@ every block decision to the reply the client gets, using the blocking-mode table
 
 ## Phase J: Pipeline + daemon
 
-### - [ ] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
+### - [x] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
 
 **Description:** Specifies the `pipeline` crate (M2 scope), which replaces the daemon's
 `ForwardHandler`, and the M2 config the daemon reads.
 
 **Acceptance criteria:**
-- [ ] SPEC-pipeline:
+- [x] SPEC-pipeline:
       - `Pipeline<R: Resolve>` implements `Handler`. It holds `Arc<ArcSwap<PolicySnapshot>>`,
         the resolver, the event sink and the reply settings
       - the per-query flow: load the snapshot → decide → synthesize or resolve → EDNS fix-up
       - the behavior table moves here from SPEC-daemon §5 (NOTIMP, REFUSED for signed queries
         and AXFR/IXFR, SERVFAIL)
       - `QueryEventSink` + `NoopSink` (Q8), with the event fields M2 can fill
-- [ ] SPEC-daemon amendment:
+- [x] SPEC-daemon amendment:
       - the `[blocking]` table: enabled, mode, fixed IPv4/IPv6, TTL, EDE setting,
         special-domain switches
       - list sources: adlist files with kind block/allow, exact allow/deny, regex allow/deny
       - the data directory for `gravity.bin`
       - what happens with a missing list file or a bad regex
       - the startup order: compile → mmap → snapshot → bind
-- [ ] Settles the pipeline and daemon rows of plan §10.5
+- [x] Settles the pipeline and daemon rows of plan §10.5
 
 **Verification:**
-- [ ] Felix approves both
+- [x] Felix approves both
+
+**Implementation note:** SPEC-pipeline.md (new) and SPEC-daemon §10 (amendment). Settles: `QueryEvent<'a>` borrows the name, no timestamp/interning; the EDNS fix-up moves to the pipeline; `QueryEventSink` lives in pipeline until M4; config `[storage] data_dir` + `[blocking]` with `[[blocking.adlists]] path/kind` and four manual arrays; relative paths resolve against the config file; a missing list file fails startup; lists compile before the runtime starts. **Capability-map change:** pipeline → dns-server (it implements `Handler`, as plan §10.3 says); SPEC §6 and ARCHITECTURE §2 updated (decision-log #49).
 
 **Dependencies:** M2.6
 

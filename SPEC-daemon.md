@@ -1,4 +1,4 @@
-# Module spec: daemon (M1 scope)
+# Module spec: daemon (M1 scope, M2 amendment in §10)
 
 > **Approved by Felix (2026-12-17, with the M1 review).** Written during the autonomous
 > M1 run (M1.13); its decisions are listed in §9 and in `decision-log.md`.
@@ -20,6 +20,8 @@ answers queries through a small `ForwardHandler`. `pipeline` replaces the handle
 | M1.21 | `server.extra_networks`, the client ACL |
 | M1.22 | Several upstreams by default (the Quad9 trio, D2) |
 | M1.23 | The resolver is wrapped in `Coalescing` |
+| M2.13 | `ForwardHandler` is replaced by `fenrir_pipeline::Pipeline` (SPEC-pipeline) |
+| M2.14 | `[storage]` and `[blocking]` config, list files → `gravity.bin` → policy snapshot (§10) |
 
 **Deferred to M5:** SIGHUP reload, graceful drain (≤ 2 s), privilege drop, systemd unit,
 the HTTP API and CLI subcommands other than `serve`.
@@ -94,6 +96,9 @@ appear when a second resolver does (M8).
 
 ## 5. `ForwardHandler` behavior
 
+> **Since M2.13** this table lives in SPEC-pipeline §3 (rows 1, 2, 4–6 unchanged), and
+> §6 below in SPEC-pipeline §4. Kept here as the M1 record.
+
 The server has already applied its rules (SPEC-dns-server §4): size, QR=1, ACL,
 FORMERR for malformed queries, BADVERS. The handler sees a valid `QueryView`.
 
@@ -148,3 +153,115 @@ Startup logs the config path, every bound address and the upstreams at `info!`.
    (SPEC-dns-wire §4).
 4. `crates/fenrir` is a library + binary, so end-to-end tests drive `Daemon` in-process.
 5. SIGTERM ends `serve` like SIGINT (no drain until M5).
+
+
+## 10. M2 amendment: blocking config and startup (M2.12)
+
+> **Status: approved under Felix's blanket approval for the autonomous M2 run;** review
+> with `decision-log.md`. Settles the daemon rows of plan §10.5.
+
+### 10.1 Config
+
+```toml
+[storage]
+data_dir = "/var/lib/fenrir"      # gravity.bin lives here; created if missing
+
+[blocking]
+enabled = true
+mode = "NULL"                     # NULL | IP | IP-NODATA-AAAA | NXDOMAIN | NODATA
+# force4 = "192.168.1.2"          # IP modes: answer A with this instead of the arrival address
+# force6 = "fd00::2"              # IP modes: answer AAAA with this
+ttl = 2                           # seconds, address records
+ede = "text"                      # none | code | text
+allow = []                        # exact allowlist ("good.example.com")
+deny = []                         # exact denylist
+allow_regex = []                  # regex allowlist (Rust regex, case-insensitive)
+deny_regex = []                   # regex denylist
+
+[blocking.special]                # SPEC §1.2 special domains, all on by default
+mozilla_canary = true
+icloud_private_relay = true
+designated_resolver = true
+
+[[blocking.adlists]]              # one entry per list file = one adlist (Q7, D1 decision 2)
+path = "lists/dev-block.txt"      # relative paths: relative to the config file's directory
+kind = "block"                    # block | allow ("antigravity")
+```
+
+Every key is optional; the values above are the defaults (`adlists = []`). Validation at
+load, each error naming the key: `mode`, `ede` and `kind` must be one of their values
+(serde enums, `deny_unknown_fields`); `ttl` ≤ 86,400; at most 1,024 adlists (the
+blocklist's limit, SPEC-blocklist §7); `force4`/`force6` must parse as addresses of
+their family. Exact and regex entries are checked when the snapshot is built (SPEC-policy
+§6): an invalid one stops startup with an error naming it.
+
+Relative `path` and `data_dir` values are resolved against the config file's directory by
+`Config::load` (`from_toml` leaves them as written, for tests), so `fenrir serve
+--config deploy/fenrir.dev.toml` works from any working directory.
+
+### 10.2 List files (M2 stand-in for M4's gravity, Q7)
+
+One entry per line, trimmed. Blank lines and lines starting with `#`, `!`, `;` or `[` are
+skipped (comments and ABP headers, as FTL's parser, D1 §2). Then:
+
+| Line | Block file | Allow file |
+|---|---|---|
+| `example.com` | exact entry | exact entry |
+| `\|\|example.com^` | suffix entry (domain + subdomains) | invalid |
+| `@@\|\|example.com^` | invalid | suffix entry |
+| anything else | invalid | invalid |
+
+Names go through `NameBuf::from_text` (lowercase, one trailing dot dropped). Invalid lines
+are counted, not fatal: one `warn!` per file with the count and the first invalid line.
+Adlist ids are the config order (0, 1, …); `kind` puts each id into the snapshot's block
+or allow mask.
+
+### 10.3 Startup order (ARCHITECTURE §8)
+
+`serve` does, before starting the runtime (it's blocking file I/O, SPEC §11):
+1. load and validate the config;
+2. read every list file, build `gravity.bin` with `BlocklistBuilder`, write it with
+   `write_atomic` to `<data_dir>/gravity.bin` (creating `data_dir`), then
+   `Blocklist::open` it (mmap);
+3. build the `PolicySnapshot` (manual lists, regexes, masks, mode, special domains) and
+   wrap it in `Arc<ArcSwap<_>>`;
+4. log one `info!` line: entries, adlists, invalid lines, build time.
+
+Then, inside the runtime: `Daemon::bind(&config, policy)` builds the resolver and the
+`Pipeline` and binds every socket; `run` serves. With no adlists, an empty `gravity.bin`
+is still written and mapped, so the code path is the same.
+
+**Missing list file (decided): startup fails** with an error naming the file. In M2 every
+list is a local file the operator named, so a missing one is a typo, and silently
+serving without it would weaken blocking. (M4's downloaded lists keep the last good copy
+instead.) Reloading (SIGHUP) is M5.
+
+```rust
+pub fn build_policy(config: &Config) -> anyhow::Result<Arc<ArcSwap<PolicySnapshot>>>;
+impl Daemon {
+    pub fn bind(config: &Config, policy: Arc<ArcSwap<PolicySnapshot>>) -> anyhow::Result<Self>;
+}
+```
+
+`deploy/fenrir.dev.toml` gains `[storage] data_dir = "../target/fenrir-dev"` and one
+block adlist `lists/dev-block.txt` (`deploy/lists/dev-block.txt`).
+
+### 10.4 Tests (M2.14)
+
+- **Unit (`config`):** defaults; each new validation error; unknown keys; relative paths
+  resolved by `load`.
+- **Unit (`lists`):** every row of §10.2; comments and blank lines; the invalid count.
+- **End-to-end `tests/blocking.rs`** (daemon in-process, temp data dir, `FakeUpstream`):
+  a listed domain → `0.0.0.0` (A) and `::` (AAAA) with EDE `gravity`; `||d^` blocks a
+  subdomain and an allow-file entry beats it; exact deny and regex deny from the config;
+  an unlisted domain still goes to `FakeUpstream`; `use-application-dns.net` → NXDOMAIN;
+  a blocked answer over TCP; a missing list file fails startup.
+
+### 10.5 Decisions (M2.12)
+
+1. Config shape: `[[blocking.adlists]]` with `path` + `kind`; manual lists as four arrays
+   in `[blocking]`; `[storage] data_dir`, default `/var/lib/fenrir` (dev:
+   `target/fenrir-dev`). Relative paths are relative to the config file.
+2. A missing list file fails startup; invalid lines are counted and logged, not fatal.
+3. List files and `gravity.bin` are compiled before the runtime starts (no blocking I/O
+   on the runtime thread); `Daemon::bind` takes the ready policy.

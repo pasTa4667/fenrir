@@ -319,7 +319,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 tested → push.
 
 **Phase J: Pipeline + daemon**
-- [ ] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
+- [x] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
 - [ ] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
 - [ ] M2.14 daemon: list files → `gravity.bin` → snapshot → `ArcSwap` (M2 demo)
 - [ ] M2.15 M2 benchmark entry, demo, docs
