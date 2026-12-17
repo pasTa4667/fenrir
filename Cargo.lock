@@ -424,7 +424,9 @@ dependencies = [
 name = "fenrir-blocklist"
 version = "0.1.0"
 dependencies = [
+ "criterion",
  "memmap2",
+ "proptest",
  "thiserror",
  "xxhash-rust",
 ]
@@ -449,6 +451,15 @@ dependencies = [
  "criterion",
  "hickory-proto",
  "proptest",
+ "thiserror",
+]
+
+[[package]]
+name = "fenrir-policy"
+version = "0.1.0"
+dependencies = [
+ "fenrir-blocklist",
+ "fenrir-dns-wire",
  "thiserror",
 ]
 

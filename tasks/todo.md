@@ -1217,21 +1217,21 @@ Extended DNS Error (RFC 8914) saying why it was blocked: code 15 "Blocked" plus 
 
 **Estimated scope:** S
 
-### - [ ] M2.9 policy: snapshot, exact lists, gravity and antigravity
+### - [x] M2.9 policy: snapshot, exact lists, gravity and antigravity
 
 **Description:** Creates the `fenrir-policy` crate: an immutable snapshot that answers "forward
 or block, and why?" for M2's global lists. This task covers the exact allow and deny lists, and
 gravity with its allow lists.
 
 **Acceptance criteria:**
-- [ ] `PolicySnapshot::decide` per SPEC-policy. This task covers these steps: exact allow →
+- [x] `PolicySnapshot::decide` per SPEC-policy. This task covers these steps: exact allow →
       exact deny → antigravity → gravity. M2.10 and M2.11 add their steps in the right places
-- [ ] `PolicyBuilder` builds the exact lists from normalized names and rejects invalid names
+- [x] `PolicyBuilder` builds the exact lists from normalized names and rejects invalid names
       with typed errors
-- [ ] Gravity is `Arc<Blocklist>` plus `block_mask` and `allow_mask` (A4 option c). Every
+- [x] Gravity is `Arc<Blocklist>` plus `block_mask` and `allow_mask` (A4 option c). Every
       adlist is enabled for every client in M2
-- [ ] `Decision` records the source that matched, for stats and for the EDE text
-- [ ] Tests (table-driven, in D1 order):
+- [x] `Decision` records the source that matched, for stats and for the EDE text
+- [x] Tests (table-driven, in D1 order):
       - exact allow beats exact deny and gravity
       - exact deny beats antigravity
       - antigravity beats gravity
@@ -1240,8 +1240,10 @@ gravity with its allow lists.
       - an empty blocklist works
 
 **Verification:**
-- [ ] `cargo test -p fenrir-policy`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-policy`
+- [x] Gate passes
+
+**Implementation note:** New crate `fenrir-policy` (`snapshot.rs`, `build.rs`) plus the dns-wire prerequisite `NameBuf::from_text` (own commit). `ForwardReason`/`BlockReason` get their remaining variants in M2.10/M2.11. `tests/decide.rs`: one fixture table in D1 order (11 names), no-gravity, bad names, EDE texts, `Send + Sync`.
 
 **Dependencies:** M2.4, M2.6
 

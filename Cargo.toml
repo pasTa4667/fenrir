@@ -19,6 +19,7 @@ fenrir-dns-server = { path = "crates/dns-server" }
 fenrir-upstream = { path = "crates/upstream" }
 fenrir-testkit = { path = "crates/testkit" }
 fenrir-blocklist = { path = "crates/blocklist" }
+fenrir-policy = { path = "crates/policy" }
 
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }

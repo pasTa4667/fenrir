@@ -311,7 +311,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 - [x] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
 - [x] M2.7 dns-wire: blocked-answer synthesis
 - [x] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
-- [ ] M2.9 policy: snapshot, exact lists, gravity and antigravity
+- [x] M2.9 policy: snapshot, exact lists, gravity and antigravity
 - [ ] M2.10 policy: regex allow/deny
 - [ ] M2.11 policy: special domains, blocking switch, reply selection
 

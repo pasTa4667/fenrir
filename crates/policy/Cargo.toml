@@ -1,0 +1,16 @@
+[package]
+name = "fenrir-policy"
+description = "Fenrir's blocking decision: allow/deny lists, gravity, blocking modes, special domains"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+fenrir-blocklist.workspace = true
+fenrir-dns-wire.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true
