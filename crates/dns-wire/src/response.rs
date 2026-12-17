@@ -16,6 +16,8 @@ use crate::rr::{Sections, walk};
 const QR: u8 = 0x80;
 /// Header byte 2: the opcode's four bits.
 const OPCODE_MASK: u8 = 0x78;
+/// Header byte 2: TC.
+const TC: u8 = 0x02;
 /// Header byte 2: RD.
 const RD: u8 = 0x01;
 /// Header byte 3: RA.
@@ -91,6 +93,18 @@ pub fn write_error_response(
         write_opt(out, edns.dnssec_ok, extended);
     }
     Ok(())
+}
+
+/// Writes a truncated reply to `q` into `out`: the empty NOERROR reply of
+/// [`write_error_response`] with TC=1, so the client retries over TCP (RFC 1035 §4.2.1,
+/// RFC 6891 §7: an OPT goes back if the client sent one).
+pub fn write_truncated(q: &QueryView<'_>, out: &mut Vec<u8>) {
+    // NOERROR needs no OPT, so this can't fail; `out` would just stay empty.
+    if write_error_response(q, Rcode::NoError, out).is_ok()
+        && let Some(flags0) = out.get_mut(2)
+    {
+        *flags0 |= TC;
+    }
 }
 
 /// Writes a FORMERR reply for a packet that may not parse, into `out` (cleared first).
@@ -382,6 +396,27 @@ mod tests {
         let mut out = Vec::new();
         assert!(write_formerr(&p[..p.len() - 3], &mut out));
         assert!(Message::from_vec(&out).unwrap().edns.is_none());
+    }
+
+    #[test]
+    fn response_truncated_reply() {
+        for edns in [false, true] {
+            let mut p = query(0x77, "Big.Example", 16, true, true);
+            if edns {
+                p = with_opts(p, &[[0, 0, 0x80, 0]]);
+            }
+            let q = QueryView::parse(&p).unwrap();
+            let mut out = vec![1, 2, 3];
+            write_truncated(&q, &mut out);
+            let m = Message::from_vec(&out).unwrap();
+            let h = &m.metadata;
+            assert_eq!((h.id, h.response_code), (0x77, ResponseCode::NoError));
+            assert!(h.truncation && h.recursion_desired && h.checking_disabled);
+            assert_eq!(m.queries[0].name().to_ascii(), "Big.Example.");
+            assert!(m.answers.is_empty() && m.authorities.is_empty());
+            assert_eq!(m.edns.is_some(), edns);
+            assert_eq!(out.len(), q.question_end() + if edns { 11 } else { 0 });
+        }
     }
 
     #[test]

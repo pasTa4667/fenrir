@@ -527,24 +527,33 @@ oracle update depend on each other.
 
 **Estimated scope:** M
 
-### - [ ] M1.16 dns-server: UDP payload size + truncation
+### - [x] M1.16 dns-server: UDP payload size + truncation
 
 **Description:** A reply must fit the client's UDP buffer. If it doesn't, the client gets a
 TC=1 reply and retries over TCP (RFC 1035 §4.2.1, RFC 6891 §6.2.5).
 
 **Acceptance criteria:**
-- [ ] Effective size limit: 512 bytes without OPT. Otherwise the client's OPT size, clamped
+- [x] Effective size limit: 512 bytes without OPT. Otherwise the client's OPT size, clamped
       to [512, `max_udp_payload`] (default 1232)
-- [ ] A larger reply is replaced by header + question (+ OPT if the client sent one), with TC=1
+- [x] A larger reply is replaced by header + question (+ OPT if the client sent one), with TC=1
       and zero answer, authority and additional counts
-- [ ] Tests:
+- [x] Tests:
       - a 600-byte reply to a non-EDNS client → TC
       - the same reply to an EDNS-1232 client → sent in full
       - the clamp is applied
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-server --test udp`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-server --test udp`
+- [x] Gate passes
+
+**Implementation note:** dns-wire `write_truncated` (unit test with and without OPT).
+`ServerOptions::max_udp_payload` (default 1232, used within 512..=4096) and `udp_limit`; the
+UDP task replaces an over-limit reply and counts `truncated`. Rule 6 (EDNS version > 0 →
+BADVERS, `badvers` counter) lives in `admit`, so TCP gets it too. Daemon config gains
+`server.max_udp_payload` (validated 512..=4096). 4 new loopback tests: 600 B → TC for non-EDNS
+(512 still fits), EDNS 1232 gets 600 B and TC over 1232 with OPT echoed, clamp 4000→1232 and
+100→512 (raw sizes patched, hickory would raise them), a 4096 server option lets 1300 B through,
+BADVERS without calling the handler.
 
 **Dependencies:** M1.9, M1.15
 

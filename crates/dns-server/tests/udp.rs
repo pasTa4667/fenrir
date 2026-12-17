@@ -17,6 +17,7 @@ use std::time::Duration;
 use fenrir_dns_server::{Handler, Outcome, Request, Server, ServerOptions};
 use fenrir_dns_wire::{Rcode, write_error_response};
 use fenrir_testkit::{QueryBuilder, query_bytes};
+use hickory_proto::op::Edns;
 use hickory_proto::op::{Message, ResponseCode};
 use tokio::net::UdpSocket;
 use tokio::sync::Notify;
@@ -45,11 +46,48 @@ impl Handler for TestHandler {
                 self.0.started.notify_one();
                 self.0.release.notified().await;
             }
-            _ => {}
+            name => {
+                if let Some(size) = name
+                    .strip_prefix("big")
+                    .and_then(|n| n.strip_suffix(".test"))
+                {
+                    reply_of_size(req, size.parse().unwrap(), out);
+                    return Outcome::Reply;
+                }
+            }
         }
         write_error_response(&req.query, Rcode::NoError, out).unwrap();
         Outcome::Reply
     }
+}
+
+/// A NOERROR reply of exactly `size` bytes: header, question, one TXT answer.
+fn reply_of_size(req: &Request<'_>, size: usize, out: &mut Vec<u8>) {
+    write_error_response(&req.query, Rcode::NoError, out).unwrap();
+    out.truncate(req.query.question_end()); // drop any OPT: answers come first
+    out[7] = 1; // ANCOUNT
+    out[11] = 0; // ARCOUNT
+    let rdlen = size - out.len() - 12;
+    out.extend_from_slice(&[0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60]);
+    out.extend_from_slice(&u16::try_from(rdlen).unwrap().to_be_bytes());
+    let mut left = rdlen;
+    while left > 0 {
+        let chunk = (left - 1).min(255);
+        out.push(u8::try_from(chunk).unwrap());
+        out.extend(std::iter::repeat_n(b'x', chunk));
+        left -= chunk + 1;
+    }
+    assert_eq!(out.len(), size);
+}
+
+/// `QueryBuilder::new(name, 16).id(id).edns(1232, dnssec_ok)` with the OPT's raw payload size
+/// and version patched (hickory would raise a size under 512).
+fn edns_query(name: &str, id: u16, size: u16, version: u8) -> Vec<u8> {
+    let mut q = QueryBuilder::new(name, 16).id(id).edns(1232, false).build();
+    let opt = q.len() - 11; // the OPT has no options: it is the last 11 bytes
+    q[opt + 3..opt + 5].copy_from_slice(&size.to_be_bytes());
+    q[opt + 6] = version;
+    q
 }
 
 struct Harness {
@@ -248,4 +286,65 @@ async fn in_flight_cap_drops_and_frees_its_slot() {
         3
     );
     assert_eq!(h.state.calls.get(), 2);
+}
+
+#[tokio::test(flavor = "local")]
+async fn large_reply_to_a_non_edns_client_is_truncated() {
+    let h = Harness::v4().await;
+    let reply = h
+        .ask(&QueryBuilder::new("big600.test", 16).id(5).build())
+        .await;
+    assert_eq!(reply.metadata.id, 5);
+    assert!(reply.metadata.truncation);
+    assert_eq!(reply.metadata.response_code, ResponseCode::NoError);
+    assert_eq!(reply.queries[0].name().to_ascii(), "big600.test.");
+    assert!(reply.answers.is_empty() && reply.edns.is_none());
+    assert_eq!(h.server.stats().truncated, 1);
+    // 512 bytes still fit.
+    let reply = h.ask(&QueryBuilder::new("big512.test", 16).build()).await;
+    assert!(!reply.metadata.truncation && reply.answers.len() == 1);
+}
+
+#[tokio::test(flavor = "local")]
+async fn edns_client_gets_up_to_its_size() {
+    let h = Harness::v4().await;
+    let reply = h.ask(&edns_query("big600.test", 6, 1232, 0)).await;
+    assert!(!reply.metadata.truncation);
+    assert_eq!(reply.answers.len(), 1);
+    // Over 1232 is truncated, and the TC reply echoes an OPT.
+    let reply = h.ask(&edns_query("big1233.test", 7, 1232, 0)).await;
+    assert!(reply.metadata.truncation && reply.answers.is_empty());
+    let edns: &Edns = reply.edns.as_ref().unwrap();
+    assert_eq!(edns.max_payload(), 1232);
+}
+
+#[tokio::test(flavor = "local")]
+async fn client_size_is_clamped_to_512_and_max_udp_payload() {
+    let h = Harness::v4().await;
+    // 4000 is lowered to the default max_udp_payload, 1232.
+    let reply = h.ask(&edns_query("big1300.test", 1, 4000, 0)).await;
+    assert!(reply.metadata.truncation);
+    // 100 is raised to 512.
+    let reply = h.ask(&edns_query("big500.test", 2, 100, 0)).await;
+    assert!(!reply.metadata.truncation);
+    // A higher max_udp_payload lets 4000 through.
+    let options = ServerOptions {
+        max_udp_payload: 4_096,
+        ..ServerOptions::default()
+    };
+    let h = Harness::start("127.0.0.1:0".parse().unwrap(), options).await;
+    let reply = h.ask(&edns_query("big1300.test", 3, 4000, 0)).await;
+    assert!(!reply.metadata.truncation);
+}
+
+#[tokio::test(flavor = "local")]
+async fn unknown_edns_version_gets_badvers() {
+    let h = Harness::v4().await;
+    let reply = h.ask(&edns_query("example.test", 0x99, 1232, 1)).await;
+    assert_eq!(reply.metadata.id, 0x99);
+    // BADVERS (16) shares its value with BADSIG, which is what hickory calls it.
+    assert_eq!(u16::from(reply.metadata.response_code), 16);
+    assert_eq!(reply.edns.as_ref().unwrap().version(), 0);
+    assert_eq!(h.state.calls.get(), 0);
+    assert_eq!(h.server.stats().badvers, 1);
 }

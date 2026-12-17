@@ -29,6 +29,8 @@ pub struct ServerConfig {
     pub listen: Vec<SocketAddr>,
     /// UDP queries handled at once.
     pub udp_in_flight: usize,
+    /// Largest UDP reply in bytes, 512..=4096.
+    pub max_udp_payload: u16,
 }
 
 impl Default for ServerConfig {
@@ -39,6 +41,7 @@ impl Default for ServerConfig {
                 SocketAddr::from(([0_u16; 8], 53)),
             ],
             udp_in_flight: 512,
+            max_udp_payload: 1232,
         }
     }
 }
@@ -145,6 +148,10 @@ impl Config {
             s.udp_in_flight >= 1,
             "server.udp_in_flight must be at least 1"
         );
+        ensure!(
+            (512..=4096).contains(&s.max_udp_payload),
+            "server.max_udp_payload must be within 512..=4096"
+        );
         if u.servers.is_empty() || u.servers.len() > 255 {
             bail!("upstream.servers needs 1 to 255 entries");
         }
@@ -178,6 +185,7 @@ mod tests {
         assert_eq!(c, Config::default());
         assert_eq!(c.server.listen.len(), 2);
         assert_eq!(c.server.udp_in_flight, 512);
+        assert_eq!(c.server.max_udp_payload, 1232);
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -196,6 +204,7 @@ mod tests {
             [server]
             listen = ["127.0.0.1:1053"]
             udp_in_flight = 8
+            max_udp_payload = 4096
             [upstream]
             servers = ["192.0.2.1", "192.0.2.2:5353", "[2001:db8::1]:54"]
             attempt_timeout_ms = 10
@@ -208,6 +217,7 @@ mod tests {
         .unwrap();
         assert_eq!(c.server.listen, ["127.0.0.1:1053".parse().unwrap()]);
         assert_eq!(c.server.udp_in_flight, 8);
+        assert_eq!(c.server.max_udp_payload, 4096);
         let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
         assert_eq!(
             servers,
@@ -230,6 +240,8 @@ mod tests {
         let cases = [
             ("[server]\nlisten = []", "server.listen"),
             ("[server]\nudp_in_flight = 0", "server.udp_in_flight"),
+            ("[server]\nmax_udp_payload = 511", "server.max_udp_payload"),
+            ("[server]\nmax_udp_payload = 4097", "server.max_udp_payload"),
             ("[upstream]\nservers = []", "upstream.servers"),
             (
                 "[upstream]\nattempt_timeout_ms = 0",

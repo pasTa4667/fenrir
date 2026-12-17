@@ -65,6 +65,7 @@ impl Daemon {
         );
         let options = ServerOptions {
             udp_in_flight: config.server.udp_in_flight,
+            max_udp_payload: config.server.max_udp_payload,
             ..ServerOptions::default()
         };
         let server = Server::new(ForwardHandler::new(forwarder), options);

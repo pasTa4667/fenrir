@@ -9,7 +9,7 @@ use std::io;
 use std::net::SocketAddr;
 use std::rc::Rc;
 
-use fenrir_dns_wire::QueryView;
+use fenrir_dns_wire::{QueryView, write_truncated};
 use socket2::{Domain, Socket, Type};
 use tokio::net::UdpSocket;
 use tracing::{debug, info, trace};
@@ -138,6 +138,10 @@ impl<H: Handler> Task<H> {
             Outcome::Drop => trace!(client = %self.client, "handler dropped the query"),
             Outcome::Reply if out.len() < 12 => bump(&stats.bad_handler_reply),
             Outcome::Reply => {
+                if out.len() > udp_limit(&req.query, self.shared.options.max_udp_payload) {
+                    write_truncated(&req.query, &mut out);
+                    bump(&stats.truncated);
+                }
                 if let Err(error) = self.socket.send_to(&out, self.client).await {
                     bump(&stats.io_errors);
                     debug!(%error, client = %self.client, "UDP send failed");
@@ -145,6 +149,17 @@ impl<H: Handler> Task<H> {
             }
         }
     }
+}
+
+/// The largest UDP reply `query`'s client accepts: 512 bytes without EDNS (RFC 1035
+/// §4.2.1), else its advertised size, at least 512 (RFC 6891 §6.2.5) and at most our
+/// `max_udp_payload` (itself kept within 512..=4096).
+fn udp_limit(query: &QueryView<'_>, max_udp_payload: u16) -> usize {
+    let max = max_udp_payload.clamp(512, 4_096);
+    let limit = query
+        .edns()
+        .map_or(512, |e| e.udp_payload_size.clamp(512, max));
+    usize::from(limit)
 }
 
 /// One slot of the UDP in-flight cap. Dropping it frees the slot, also when the task is

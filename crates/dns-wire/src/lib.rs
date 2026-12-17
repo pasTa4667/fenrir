@@ -29,5 +29,5 @@ pub use query::QueryView;
 pub use request::write_query;
 pub use response::{
     Rcode, WriteError, patch_id, response_matches, restore_question_case, write_error_response,
-    write_formerr,
+    write_formerr, write_truncated,
 };

@@ -5,7 +5,9 @@
 //! TCP (RFC 7766). Before any blocking or forwarding logic sees a message, the server applies
 //! the protocol's admission rules: too short or too long → dropped, a response (QR=1) →
 //! dropped so two servers can't bounce messages forever, malformed → FORMERR (RFC 1035
-//! §4.1.1). Only a well-formed query reaches the handler, already parsed.
+//! §4.1.1), unknown EDNS version → BADVERS (RFC 6891 §6.1.3). Only a well-formed query
+//! reaches the handler, already parsed. A UDP reply larger than the client can take is
+//! replaced by a truncated one (TC=1), and the client retries over TCP (RFC 1035 §4.2.1).
 //!
 //! Everything runs on one thread (ADR-001): state is `Rc`/`Cell`, there are no `Send` bounds,
 //! and every resource (in-flight tasks, message sizes) is bounded. The contract is
@@ -78,13 +80,16 @@ pub trait Handler {
     async fn handle(&self, req: &Request<'_>, out: &mut Vec<u8>) -> Outcome;
 }
 
-/// Limits and socket settings. Defaults are in SPEC-dns-server §9; the TCP and UDP-payload
-/// settings join with the tasks that use them (M1.16, M1.18).
+/// Limits and socket settings. Defaults are in SPEC-dns-server §9; the TCP settings join
+/// with M1.18.
 #[derive(Clone, Debug)]
 pub struct ServerOptions {
     /// Queries being handled at once, shared by all UDP listeners. Beyond it, datagrams are
     /// dropped (the client retries).
     pub udp_in_flight: usize,
+    /// Largest UDP reply, whatever size the client advertises (default 1232, DNS Flag Day
+    /// 2020: avoids IP fragmentation). Used within 512..=4096.
+    pub max_udp_payload: u16,
     /// Kernel receive buffer (`SO_RCVBUF`); `None` keeps the OS default.
     pub recv_buffer_size: Option<usize>,
     /// Kernel send buffer (`SO_SNDBUF`); `None` keeps the OS default.
@@ -95,6 +100,7 @@ impl Default for ServerOptions {
     fn default() -> Self {
         Self {
             udp_in_flight: 512,
+            max_udp_payload: 1232,
             recv_buffer_size: None,
             send_buffer_size: None,
         }

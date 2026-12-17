@@ -77,7 +77,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 
 ### Phase D: EDNS0 + TCP (completes the M1 demo)
 - [x] M1.15 dns-wire: EDNS0 OPT parsing (RR walker, DO bit in `QueryKey`)
-- [ ] M1.16 dns-server: UDP payload size + truncation (TC)
+- [x] M1.16 dns-server: UDP payload size + truncation (TC)
 - [ ] M1.17 EDNS end to end: forwarder sends OPT, reply OPT handling
 - [ ] M1.18 dns-server: TCP listener (RFC 7766)
 - [ ] M1.19 upstream: TCP transport + TC → TCP fallback
