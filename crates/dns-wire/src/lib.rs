@@ -11,3 +11,7 @@
 
 // Network data must never be indexed without a bounds check (SPEC.md §8).
 #![deny(clippy::indexing_slicing)]
+
+mod name;
+
+pub use name::{NameBuf, NameError};

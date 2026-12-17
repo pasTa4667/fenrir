@@ -57,7 +57,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 **Checkpoint A:** workspace builds clean → first push → CI green on both OSes.
 
 ### Phase B: dns-wire core
-- [ ] M1.4 `NameBuf`: read, bound and normalize wire names
+- [x] M1.4 `NameBuf`: read, bound and normalize wire names
 - [ ] M1.5 Header, `QueryView::parse`, `QueryKey`
 - [ ] M1.6 Reply helpers: error responses, ID patch, question-case restore
 - [ ] M1.7 Differential proptest vs hickory-proto + first fuzz target

@@ -101,32 +101,38 @@ additionals. ADR-004 is accepted. Checkpoint A still needs the push and hosted C
 
 ### - [ ] Checkpoint A: Foundation
 - [x] Gate passes, `cargo build --workspace` clean
-- [ ] `git push -u origin master`. CI green on Linux and macOS
+- [ ] `git push -u origin master`. CI green on Linux and macOS (pushed; Linux green, macOS was still queued when M1.4 started)
 - [x] Felix has approved SPEC-dns-wire
 
 ## Phase B: dns-wire core
 
-### - [ ] M1.4 `NameBuf`: read, bound and normalize wire names
+### - [x] M1.4 `NameBuf`: read, bound and normalize wire names
 
 **Description:** Reads a domain name from a packet at an offset (RFC 1035 §3.1, §4.1.4) into
 inline storage. Lowercases it (RFC 4343) and drops the trailing dot. Hostile input must fail
 cleanly, never loop and never panic.
 
 **Acceptance criteria:**
-- [ ] Parses uncompressed and compressed names. The root name gives an empty name. The returned
+- [x] Parses uncompressed and compressed names. The root name gives an empty name. The returned
       offset is the end of the name at its *original* position, not after a pointer target
-- [ ] Rejects, each with its own `NameError` variant:
+- [x] Rejects, each with its own `NameError` variant:
       - expanded wire name > 255 bytes (ordinary labels have six length bits; encodings
         with bit 6/7 set are reserved label types or pointers, per approved SPEC-dns-wire §2)
       - pointer that doesn't point strictly backward, or too many pointer jumps
       - reserved label types (`0x40`/`0x80`)
       - truncated packet
       - label bytes the spec rejects
-- [ ] No heap allocation (inline buffer)
+- [x] No heap allocation (inline buffer)
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire name` covers every `NameError` variant
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire name` covers every `NameError` variant
+- [x] Gate passes
+
+**Implementation note:** 19 unit tests (`name_*`), one per `NameError` variant plus the
+§6 name cases; mutating each bound (jump cap, backward check, length cap, `.`/`\` check)
+fails at least one test. "No heap allocation" is shown structurally (`[u8; 255]` storage,
+`!needs_drop::<NameBuf>()`); a runtime allocation-counting test needs the M3 testkit allocator.
+~365 lines, about 2/3 tests.
 
 **Dependencies:** M1.3
 
