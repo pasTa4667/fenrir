@@ -365,6 +365,13 @@ mod tests {
         let path = dir.join("gravity.bin");
         write_atomic(&path, b"old").unwrap();
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o555)).unwrap();
+        // Root ignores directory permissions (e.g. in a container): nothing to test there.
+        if File::create(dir.join("probe")).is_ok() {
+            eprintln!("skipped: running with privileges that ignore a read-only directory");
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::remove_dir_all(dir).unwrap();
+            return;
+        }
         let result = write_atomic(&path, b"new");
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(matches!(result, Err(WriteError::Io(_))), "{result:?}");

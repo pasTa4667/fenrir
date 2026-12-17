@@ -974,6 +974,7 @@ of 1 first, then concurrency.
 
 ### - [ ] Checkpoint G: TCP pipelining
 - [x] Gate passes. `dnsperf -m tcp` shows no head-of-line blocking (32.4 ms avg)
+- [x] Linux: the M2.1 TCP tests pass in Docker (checked at Checkpoint H)
 - [ ] Felix has reviewed → push, CI green (not pushed: decision-log #35)
 
 ## Phase H: Blocklist
@@ -1118,8 +1119,9 @@ and measures lookup speed at 1M entries.
 **Estimated scope:** S
 
 ### - [ ] Checkpoint H: Blocklist
-- [ ] Gate passes. A 1M-entry `gravity.bin` builds, opens and answers correctly
-- [ ] Felix has reviewed → push, CI green on Linux and macOS (mmap on both)
+- [x] Gate passes. A 1M-entry `gravity.bin` builds, opens and answers correctly (bench, M2.5)
+- [x] Linux: `fenrir-blocklist` and `fenrir-dns-server` tests pass in Docker (`rust:1.97-slim`)
+- [ ] Felix has reviewed → push, CI green on Linux and macOS (not pushed: decision-log #35)
 
 ## Phase I: Blocked answers + policy
 
