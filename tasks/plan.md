@@ -65,7 +65,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 **Checkpoint B:** dns-wire core done, fuzz smoke run clean → push. ✅ Approved 2026-12-17
 
 ### Phase C: Walking skeleton (UDP end to end)
-- [ ] M1.8 `SPEC-dns-server.md` + ADR-001 (single-thread runtime)
+- [x] M1.8 `SPEC-dns-server.md` + ADR-001 (single-thread runtime)
 - [ ] M1.9 dns-server: `Handler` trait + UDP listener (+ `testkit` crate)
 - [ ] M1.10 `SPEC-upstream.md`
 - [ ] M1.11 upstream: `Transport` trait + UDP transport (+ `FakeUpstream`)

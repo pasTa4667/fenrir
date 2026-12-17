@@ -99,14 +99,15 @@ Blue: core hot path (M1–M3). Dashed purple: later milestones (M6–M9).
 
 ## 3. Runtime view: threads, tasks, and how they talk
 
-The main design decision (proposed **ADR-001**): **one OS thread runs all networking**, on a
-tokio `current_thread` runtime with a `LocalSet`. State that only the hot path touches
+The main design decision (**[ADR-001](docs/adr/001-single-thread-runtime.md)**):
+**one OS thread runs all networking**, on a tokio `LocalRuntime` (the `current_thread`
+scheduler with `spawn_local` built in). State that only the hot path touches
 (cache, in-flight map, rate-limit buckets) is a plain `Rc<RefCell<…>>`, with no locks or
 atomics. Other threads exist only for work that would block the runtime thread.
 
 ```mermaid
 flowchart TB
-    subgraph RT["🧵 Thread 1 · tokio current_thread + LocalSet (all networking)"]
+    subgraph RT["🧵 Thread 1 · tokio LocalRuntime, current_thread (all networking)"]
         direction TB
         udp["UDP listener tasks<br/>(one per bound address)"]
         tcp["TCP acceptor<br/>+ one task per connection"]
@@ -352,10 +353,10 @@ pub trait Handler {
     async fn handle(&self, req: &Request<'_>, out: &mut Vec<u8>) -> Outcome;
 }
 pub struct Request<'a> {
-    pub packet: &'a [u8],
+    pub query: QueryView<'a>,    // the server parses once (SPEC-dns-server §3)
     pub client: SocketAddr,
     pub local: IpAddr,           // from IP_PKTINFO, so replies leave from this address
-    pub transport: Transport,    // Udp { max_size } | Tcp
+    pub protocol: Protocol,      // Udp | Tcp (named to avoid clashing with upstream::Transport)
 }
 
 // upstream: how bytes travel (UDP, TCP, later DoT/DoH)…
@@ -441,7 +442,7 @@ stateDiagram-v2
 
 | ADR | Decision | Decided in |
 |---|---|---|
-| 001 | Single `current_thread` runtime + `LocalSet`, shared-nothing hot path | M1 |
+| 001 | [Single-thread runtime](docs/adr/001-single-thread-runtime.md): one `LocalRuntime` for all networking, `Rc<RefCell>` hot-path state, axum fits with `Send` API state | **Accepted.** M1.8 with [SPEC-dns-server](SPEC-dns-server.md) |
 | 002 | Gravity as hashed, sorted, memory-mapped struct-of-arrays file | M2 |
 | 003 | Cache stores wire bytes + TTL offsets | M3 |
 | 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Accepted.** M1.3 with [SPEC-dns-wire](SPEC-dns-wire.md) |

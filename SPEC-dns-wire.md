@@ -138,7 +138,7 @@ as a literal zero byte (RFC 6891 §§6.1.1–6.1.2). Decode CLASS as the *raw* a
 payload size and TTL as extended RCODE/version/flags. DO is bit 15; ignore unknown flags.
 Options are bounded `(code:u16, length:u16, data)` sequences; reject incomplete headers
 or values as `MalformedOption`, skip unknown well-formed options. No option allocations.
-Version >0 is structurally valid; the daemon returns BADVERS (RFC 6891 §6.1.3).
+Version >0 is structurally valid; dns-server returns BADVERS (RFC 6891 §6.1.3; SPEC-dns-server §4).
 Server payload clamping, upstream EDNS policy and option support live in their own specs.
 
 ## 5. Reply helpers (M1.6; OPT support M1.15/M1.17)
@@ -155,7 +155,10 @@ pub fn patch_id(packet: &mut [u8], id: u16) -> bool;
 pub fn restore_question_case(reply: &mut [u8], q: &QueryView<'_>) -> bool;
 pub fn response_matches(reply: &[u8], id: u16, key: &QueryKey) -> bool;
 pub fn strip_opt(packet: &mut Vec<u8>) -> Result<bool, ParseError>; // M1.17
+pub fn write_truncated(q: &QueryView<'_>, out: &mut Vec<u8>); // M1.16, SPEC-dns-server §5
 ```
+
+`write_truncated` is `write_error_response(q, Rcode::NoError, out)` with TC=1 added.
 
 `Rcode` maps to 0,1,2,3,4,5,16 respectively (RFC 1035 §4.1.1; RFC 6891 §6.1.3).
 The error builder clears `out`; copies ID/opcode/RD/CD; sets QR=1 and **RA=1** (recursive

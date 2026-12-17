@@ -251,7 +251,7 @@ the fuzz crate is checked with the pinned stable clippy/rustfmt.
 
 ## Phase C: Walking skeleton (UDP end to end)
 
-### - [ ] M1.8 `SPEC-dns-server.md` + ADR-001
+### - [x] M1.8 `SPEC-dns-server.md` + ADR-001
 
 **Description:** Module spec for dns-server: `Handler`, `Request`, `Outcome`, and how the UDP
 and TCP listeners, truncation, ACL and PKTINFO behave, with defaults. Settles the dns-server
@@ -259,16 +259,23 @@ rows of plan §5. ADR-001 records the single `current_thread` runtime + `LocalSe
 `Rc<RefCell>` state, including whether axum (M5) fits on that thread.
 
 **Acceptance criteria:**
-- [ ] Final signatures for `Handler` / `Request` / `Outcome`. "Who parses?" and the
+- [x] Final signatures for `Handler` / `Request` / `Outcome`. "Who parses?" and the
       `Transport` naming clash are decided
-- [ ] Defaults written down: UDP in-flight cap, TCP connection cap, TCP idle timeout, max UDP
+- [x] Defaults written down: UDP in-flight cap, TCP connection cap, TCP idle timeout, max UDP
       payload, and the FORMERR vs drop rules
-- [ ] `docs/adr/001-single-thread-runtime.md` written, with the axum/`Send` finding.
+- [x] `docs/adr/001-single-thread-runtime.md` written, with the axum/`Send` finding.
       ARCHITECTURE §10 updated
-- [ ] Felix approves
+- [x] Felix approves
+
+**Approval:** Felix approved the draft and every decision in SPEC-dns-server §12; ADR-001
+is accepted. Decisions are listed in SPEC-dns-server §12. Beyond the task's
+own rows, the spec settles: `LocalRuntime` instead of `current_thread` + `LocalSet`
+(stable since tokio 1.51), BADVERS in the server (SPEC-dns-wire §4 wording updated), a
+4,096-byte query cap, and a new dns-wire `write_truncated` for M1.16 (added to
+SPEC-dns-wire §5). ARCHITECTURE §3/§7/§10 and the M1.14 runtime wording follow it.
 
 **Verification:**
-- [ ] Manual: Felix's review
+- [x] Manual: Felix's review
 
 **Dependencies:** M1.6
 
@@ -407,7 +414,7 @@ drop, systemd.
 **Acceptance criteria:**
 - [ ] `fenrir serve --config <path>` loads TOML (`deny_unknown_fields`). Errors carry
       `anyhow` context. Tracing is initialized
-- [ ] A `current_thread` runtime + `LocalSet` runs the UDP listener with `ForwardHandler`:
+- [ ] A `LocalRuntime` (ADR-001) runs the UDP listener with `ForwardHandler`:
       parse → key → `resolve` → `patch_id` + `restore_question_case`. Error cases follow
       SPEC-daemon's table. Ctrl-C exits cleanly
 - [ ] `deploy/fenrir.dev.toml` exists: `127.0.0.1:1053`, Quad9 (D2)
