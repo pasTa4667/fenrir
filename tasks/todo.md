@@ -352,28 +352,38 @@ SPEC-dns-wire §5). ARCHITECTURE §7 follows the spec.
 
 **Estimated scope:** S (docs)
 
-### - [ ] M1.11 upstream: `Transport` trait + UDP transport (+ `FakeUpstream`)
+### - [x] M1.11 upstream: `Transport` trait + UDP transport (+ `FakeUpstream`)
 
 **Description:** Sends one query to one upstream over UDP and accepts only a genuine
 answer. These are the RFC 5452 defenses against spoofed answers: random ID, fresh random
 source port, and a strict match on ID, peer and question.
 
 **Acceptance criteria:**
-- [ ] `trait Transport` + `UdpTransport` per SPEC-upstream. Each exchange uses a fresh socket
+- [x] `trait Transport` + `UdpTransport` per SPEC-upstream. Each exchange uses a fresh socket
       `connect()`ed to the upstream and an ID from the CSPRNG
-- [ ] A response is ignored, and waiting continues, unless ID, peer address:port and question
+- [x] A response is ignored, and waiting continues, unless ID, peer address:port and question
       (compared ignoring case) all match. Hitting the deadline → `UpstreamError::Timeout`
-- [ ] `testkit::FakeUpstream` (UDP) can be scripted to answer, delay, stay silent, send a
+- [x] `testkit::FakeUpstream` (UDP) can be scripted to answer, delay, stay silent, send a
       wrong ID or send a wrong question
-- [ ] Tests:
+- [x] Tests:
       - spoofed reply (wrong ID) before the real one → the real one is accepted
       - wrong question ignored
       - silence → timeout
       - consecutive exchanges use different IDs and source ports
 
 **Verification:**
-- [ ] `cargo test -p fenrir-upstream --test udp`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-upstream --test udp`
+- [x] Gate passes
+
+**Implementation note:** `UdpTransport` opens one socket per exchange (bound to port 0,
+`connect()`ed), overwrites the query's ID with `rand::random::<u16>()` and receives into
+`resp` (4,097 bytes, so an oversize datagram is recognized). Non-matching datagrams are
+counted (`mismatched()`). A query under 12 bytes is a caller bug → `Io(InvalidInput)`.
+`FakeUpstream` scripts: `Answer`, `Delay`, `Silent`, `WrongId`, `WrongQuestion`, `OtherPort`,
+`Oversize`, `Rcode`, `Truncate` (UDP); forged replies say `192.0.2.66`, so a test sees if one was
+accepted. It echoes an OPT when the query had one (for M1.17). Mutations checked: no
+`connect()`, no size check, no mismatch skip each fail a test. 30 repeated runs, no flakes.
+tokio `test-util` is enabled as a dev-dependency feature for `tokio::time::pause` (decision log).
 
 **Dependencies:** M1.9 (testkit), M1.10
 

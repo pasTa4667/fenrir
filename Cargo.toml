@@ -16,6 +16,7 @@ repository = "https://github.com/pasTa4667/fenrir"
 # Internal
 fenrir-dns-wire = { path = "crates/dns-wire" }
 fenrir-dns-server = { path = "crates/dns-server" }
+fenrir-upstream = { path = "crates/upstream" }
 fenrir-testkit = { path = "crates/testkit" }
 
 # Runtime + networking

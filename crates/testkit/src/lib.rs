@@ -1,5 +1,8 @@
 //! Test helpers shared by Fenrir's crates. Dev-only: no production crate depends on it.
 //!
+//! - [`QueryBuilder`] / [`query_bytes`]: client queries.
+//! - [`FakeUpstream`]: a scriptable upstream DNS server on loopback.
+//!
 //! Packets are built with hickory-proto, an independent encoder, so a test never checks our
 //! wire code against itself.
 
@@ -7,6 +10,10 @@
     clippy::unwrap_used,
     reason = "test helpers: a panic here is a failed test, never a crash on input"
 )]
+
+mod fake_upstream;
+
+pub use fake_upstream::{FakeUpstream, Received, Script};
 
 use hickory_proto::op::{Message, MessageType, OpCode, Query};
 use hickory_proto::rr::{Name, RecordType};

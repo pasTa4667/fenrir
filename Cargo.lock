@@ -195,6 +195,20 @@ name = "fenrir-testkit"
 version = "0.1.0"
 dependencies = [
  "hickory-proto",
+ "tokio",
+]
+
+[[package]]
+name = "fenrir-upstream"
+version = "0.1.0"
+dependencies = [
+ "fenrir-dns-wire",
+ "fenrir-testkit",
+ "hickory-proto",
+ "rand",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
