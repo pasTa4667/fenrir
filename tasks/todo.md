@@ -423,19 +423,19 @@ round. 7 tests in `tests/forwarder.rs`, incl. paused-clock 4 × 1 s attempts and
 
 **Estimated scope:** S
 
-### - [ ] M1.13 `SPEC-daemon.md` (M1 scope)
+### - [x] M1.13 `SPEC-daemon.md` (M1 scope)
 
 **Description:** Module spec for the M1 daemon: config schema, the `serve` CLI, runtime wiring,
 and the `ForwardHandler` behavior table. Also lists what's deferred to M5: SIGHUP, privilege
 drop, systemd.
 
 **Acceptance criteria:**
-- [ ] TOML schema with defaults: `[server]` listen addresses + limits, `[upstream]` servers + timeouts
-- [ ] Behavior table: parse error → FORMERR or drop; opcode ≠ QUERY → NOTIMP; resolve error → SERVFAIL
-- [ ] Felix approves
+- [x] TOML schema with defaults: `[server]` listen addresses + limits, `[upstream]` servers + timeouts
+- [x] Behavior table: parse error → FORMERR or drop; opcode ≠ QUERY → NOTIMP; resolve error → SERVFAIL
+- [ ] Felix approves (pending: written in the autonomous run, see `decision-log.md`)
 
 **Verification:**
-- [ ] Manual: Felix's review
+- [ ] Manual: Felix's review (pending)
 
 **Dependencies:** M1.8, M1.10
 

@@ -82,6 +82,7 @@ impl<'a> QueryView<'a> {
     pub fn question_end(&self) -> usize;
     pub fn key(&self) -> QueryKey;
     pub fn edns(&self) -> Option<Edns>; // M1.15
+    pub fn is_signed(&self) -> bool;    // M1.15, SPEC-daemon §5
 }
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct QueryKey {
@@ -139,6 +140,9 @@ payload size and TTL as extended RCODE/version/flags. DO is bit 15; ignore unkno
 Options are bounded `(code:u16, length:u16, data)` sequences; reject incomplete headers
 or values as `MalformedOption`, skip unknown well-formed options. No option allocations.
 Version >0 is structurally valid; dns-server returns BADVERS (RFC 6891 §6.1.3; SPEC-dns-server §4).
+While walking, a TSIG (250) or SIG (24) record in the additional section marks the query
+as signed: `QueryView::is_signed() -> bool` (RFC 8945, RFC 2931). The daemon refuses
+such queries, because the rebuilt upstream query can't carry the signature (SPEC-daemon §5).
 Server payload clamping, upstream EDNS policy and option support live in their own specs.
 
 ## 5. Reply helpers (M1.6; OPT support M1.15/M1.17)
