@@ -1,0 +1,7 @@
+/target/
+.DS_Store
+
+# cargo-fuzz (corpus policy is decided in M1.7)
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/coverage/

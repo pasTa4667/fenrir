@@ -17,26 +17,26 @@
 
 ## Phase A: Foundation
 
-### - [ ] M1.1 Repo bootstrap: workspace, lints, toolchain, first commits
+### - [x] M1.1 Repo bootstrap: workspace, lints, toolchain, first commits
 
 **Description:** Turn the docs-only directory into a Cargo workspace that encodes the rules in
 SPEC §3, §5 and §8 as config, and make the repository's first commits.
 
 **Acceptance criteria:**
-- [ ] Root `Cargo.toml` sets `resolver = "3"`, `edition = "2024"`, `rust-version = "1.97"` and
+- [x] Root `Cargo.toml` sets `resolver = "3"`, `edition = "2024"`, `rust-version = "1.97"` and
       members `crates/*` (`fuzz/` excluded). `[workspace.lints]` denies `unsafe_code`,
       `clippy::unwrap_used`, `clippy::expect_used`, `clippy::await_holding_refcell_ref`, plus any
       extra lints approved in plan Q5. `[workspace.dependencies]` pins only the M1 crates at the
       §3 versions with the features approved in Q3. `[profile.release]` follows §7.2
-- [ ] `clippy.toml` (`allow-unwrap-in-tests`, `allow-expect-in-tests`), `rust-toolchain.toml`
+- [x] `clippy.toml` (`allow-unwrap-in-tests`, `allow-expect-in-tests`), `rust-toolchain.toml`
       (1.97 + rustfmt, clippy) and `.gitignore` (`target/`, `.DS_Store`, fuzz artifacts) exist
-- [ ] Crates `fenrir` (bin) and `fenrir-dns-wire` (lib, `//!` docs) compile with `[lints] workspace = true`
-- [ ] Two commits as `pasTa4667`: `docs: add spec, architecture, ADRs and plan`, then
+- [x] Crates `fenrir` (bin) and `fenrir-dns-wire` (lib, `//!` docs) compile with `[lints] workspace = true`
+- [x] Two commits as `pasTa4667`: `docs: add spec, architecture, ADRs and plan`, then
       `chore: bootstrap cargo workspace`. `.DS_Store` is not tracked
 
 **Verification:**
-- [ ] Gate passes
-- [ ] `git log --format='%an <%ae> %s'` shows both commits with the right identity
+- [x] Gate passes
+- [x] `git log --format='%an <%ae> %s'` shows both commits with the right identity
 
 **Dependencies:** None (needs answers to plan Q2, Q3, Q5)
 

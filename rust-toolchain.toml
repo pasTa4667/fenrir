@@ -1,0 +1,6 @@
+# Pinned so local runs and CI use the same rustc and clippy (SPEC.md §3).
+# A newer clippy can add lints that `-D warnings` would turn into failures.
+[toolchain]
+channel = "1.97"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

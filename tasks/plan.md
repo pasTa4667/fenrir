@@ -50,7 +50,7 @@ The project's standing bar, from SPEC §4, §8 and §11:
 Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md).
 
 ### Phase A: Foundation
-- [ ] M1.1 Repo bootstrap: workspace, lints, toolchain, first commits
+- [x] M1.1 Repo bootstrap: workspace, lints, toolchain, first commits
 - [ ] M1.2 CI workflow (GitHub Actions, Linux + macOS)
 - [ ] M1.3 `SPEC-dns-wire.md` + ADR-004 (hand-written hot-path parser)
 

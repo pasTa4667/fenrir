@@ -1,0 +1,4 @@
+# Tests may unwrap and index freely: a panic there is a failed test, not a crash on input.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-indexing-slicing-in-tests = true
