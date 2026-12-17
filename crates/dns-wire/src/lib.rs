@@ -26,7 +26,7 @@ pub use blocked::{BlockedAnswer, BlockedReply, EDE_BLOCKED, Ede, write_blocked};
 pub use edns::Edns;
 pub use header::{Header, ParseError};
 pub use key::QueryKey;
-pub use name::{NameBuf, NameError};
+pub use name::{NameBuf, NameError, TextNameError};
 pub use query::QueryView;
 pub use request::write_query;
 pub use response::{

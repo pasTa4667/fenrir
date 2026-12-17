@@ -54,7 +54,71 @@ pub enum NameError {
     UnsupportedLabelByte(u8),
 }
 
+/// Why a domain written as text was rejected (SPEC-dns-wire §5b). Separate from
+/// [`NameError`], which is about wire encodings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TextNameError {
+    /// The name is empty or just `.` (the root).
+    #[error("empty name")]
+    Empty,
+    /// Two dots in a row, or a leading dot.
+    #[error("empty label")]
+    EmptyLabel,
+    /// A label is longer than 63 bytes (RFC 1035 §2.3.4).
+    #[error("label longer than 63 bytes")]
+    LabelTooLong,
+    /// The name is longer than 253 bytes as text (255 on the wire).
+    #[error("name longer than 253 bytes")]
+    NameTooLong,
+    /// A byte that wire names can't hold here: `\` or one outside printable ASCII.
+    #[error("unsupported byte {0:#04x}")]
+    UnsupportedByte(u8),
+}
+
+/// Longest label (RFC 1035 §2.3.4).
+const MAX_LABEL_LEN: usize = 63;
+/// Longest dotted name: 255 wire bytes minus the first length octet and the root.
+const MAX_TEXT_LEN: usize = 253;
+
 impl NameBuf {
+    /// Normalizes a domain written as text (a list file, the config): ASCII is lowercased
+    /// and one trailing dot dropped. The byte rules are those of wire names (SPEC-dns-wire
+    /// §2), so the result equals [`NameBuf::read`] of the same name. No IDNA: `ä` is
+    /// rejected, its punycode form `xn--4ca` is fine.
+    pub fn from_text(text: &str) -> Result<Self, TextNameError> {
+        let text = text.strip_suffix('.').unwrap_or(text);
+        if text.is_empty() {
+            return Err(TextNameError::Empty);
+        }
+        for label in text.split('.') {
+            if label.is_empty() {
+                return Err(TextNameError::EmptyLabel);
+            }
+            if label.len() > MAX_LABEL_LEN {
+                return Err(TextNameError::LabelTooLong);
+            }
+            if let Some(&b) = label
+                .as_bytes()
+                .iter()
+                .find(|&&b| !(0x21..=0x7e).contains(&b) || b == b'\\')
+            {
+                return Err(TextNameError::UnsupportedByte(b));
+            }
+        }
+        let len = u8::try_from(text.len())
+            .ok()
+            .filter(|&l| usize::from(l) <= MAX_TEXT_LEN)
+            .ok_or(TextNameError::NameTooLong)?;
+        let mut name = Self {
+            bytes: [0; CAPACITY],
+            len,
+        };
+        for (d, s) in name.bytes.iter_mut().zip(text.bytes()) {
+            *d = s.to_ascii_lowercase();
+        }
+        Ok(name)
+    }
+
     /// Reads the name that starts at `offset` in `packet`, following compression pointers.
     ///
     /// Returns the normalized name and the offset just past the name's *original* encoding:
@@ -200,6 +264,43 @@ impl fmt::Debug for NameBuf {
 mod tests {
     use super::*;
     use std::collections::hash_map::DefaultHasher;
+
+    #[test]
+    fn from_text_normalizes_like_the_wire() {
+        let text = NameBuf::from_text("Ads.ExAmple.COM.").unwrap();
+        assert_eq!(text.as_str(), "ads.example.com");
+        let (wire, _) = NameBuf::read(&wire(&[b"ADS", b"example", b"com"]), 0).unwrap();
+        assert_eq!(text, wire);
+        assert_eq!(
+            NameBuf::from_text("_dmarc.x-1.test").unwrap().as_str(),
+            "_dmarc.x-1.test"
+        );
+    }
+
+    #[test]
+    fn from_text_rejects_what_cannot_be_a_name() {
+        let l63 = "a".repeat(63);
+        let l64 = "a".repeat(64);
+        let n253 = format!("{l63}.{l63}.{l63}.{}", "a".repeat(61));
+        let n254 = format!("{n253}a");
+        assert_eq!(NameBuf::from_text(&l63).unwrap().as_str(), l63);
+        assert_eq!(NameBuf::from_text(&n253).unwrap().as_str(), n253);
+        let cases = [
+            ("", TextNameError::Empty),
+            (".", TextNameError::Empty),
+            ("a..b", TextNameError::EmptyLabel),
+            (".a", TextNameError::EmptyLabel),
+            ("a.b..", TextNameError::EmptyLabel),
+            (l64.as_str(), TextNameError::LabelTooLong),
+            (n254.as_str(), TextNameError::NameTooLong),
+            ("a b.test", TextNameError::UnsupportedByte(b' ')),
+            ("a\\.test", TextNameError::UnsupportedByte(b'\\')),
+            ("ä.test", TextNameError::UnsupportedByte(0xc3)),
+        ];
+        for (text, error) in cases {
+            assert_eq!(NameBuf::from_text(text), Err(error), "{text:?}");
+        }
+    }
 
     /// Wire encoding of `labels`, ending in the root label.
     fn wire(labels: &[&[u8]]) -> Vec<u8> {
