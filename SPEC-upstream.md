@@ -160,7 +160,10 @@ attempts, each with a new ID and port.
 Per upstream, on the runtime thread: smoothed RTT and RTT variance (RFC 6298 style,
 α = 1/8, β = 1/4, from successful attempts), consecutive failures, and `retry_at`.
 - **Timeout per attempt:** `clamp(srtt + 4·rttvar, 200 ms, 1500 ms)`; `attempt_timeout`
-  until the first sample.
+  until the first sample. *(M1.22)* Doubled per consecutive failure, at most 1500 ms
+  (RFC 6298 §5.5): without it, an upstream whose RTT rose above its timeout could never
+  produce the success that updates srtt. A timeout cut short by the total deadline is not
+  counted as a failure.
 - **Unhealthy** after 3 consecutive failures (timeout, I/O error, REFUSED/NOTIMP/FORMERR):
   skipped until `retry_at = now + backoff`, backoff 5 s doubling to 60 s. After that, one
   real query may try it; success resets it, failure doubles the backoff.

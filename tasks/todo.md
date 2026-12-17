@@ -755,25 +755,34 @@ Checked on this Mac: `getifaddrs` gives real prefixes (`192.168.0.230/24`, IPv6 
 
 **Estimated scope:** M
 
-### - [ ] M1.22 upstream: multiple upstreams, failover, health
+### - [x] M1.22 upstream: multiple upstreams, failover, health
 
 **Description:** The forwarder uses all configured upstreams (default: the Quad9 trio, D2). It
 avoids unhealthy ones and gives up cleanly once a total deadline passes.
 
 **Acceptance criteria:**
-- [ ] Selection and health per SPEC-upstream (e.g. a smoothed RTT; marked unhealthy after K
+- [x] Selection and health per SPEC-upstream (e.g. a smoothed RTT; marked unhealthy after K
       consecutive failures, then retried after a backoff)
-- [ ] On timeout or error, the next upstream is tried until the total deadline. If all fail,
+- [x] On timeout or error, the next upstream is tried until the total deadline. If all fail,
       `ResolveError` is returned and the client gets SERVFAIL
-- [ ] Tests (`tokio::time::pause`):
+- [x] Tests (`tokio::time::pause`):
       - a silent first upstream → the second one answers
       - an unhealthy upstream is skipped during its backoff
       - all upstreams silent → error before the total deadline
 
 **Verification:**
-- [ ] `cargo test -p fenrir-upstream --test failover`
-- [ ] Gate passes
-- [ ] Manual: put a black-hole upstream (`192.0.2.1`) first in the dev config; `dig` still gets answers
+- [x] `cargo test -p fenrir-upstream --test failover`
+- [x] Gate passes
+- [x] Manual: put a black-hole upstream (`192.0.2.1`) first in the dev config; `dig` still gets answers
+
+**Implementation note:** `health.rs` (RFC 6298 srtt/rttvar, unhealthy after 3 consecutive
+failures, 5 s backoff doubling to 60 s, `claim` so one query probes a recovered upstream) and
+`Forwarder::pick` per SPEC-upstream §6 (random within 50 ms of the best, unknown = best,
+soonest `retry_at` if none healthy; `SmallRng`, `with_seed` for tests). Deviation, logged:
+the attempt timeout doubles per consecutive failure (RFC 6298 §5.5). 4 unit tests + 5 in
+`tests/failover.rs` with a scripted, socket-free `Transport` so the paused clock is exact.
+Manual: `servers = ["192.0.2.1", "9.9.9.9"]`: 8 `dig`s all NOERROR; three took 1.04 s
+(timeouts on the black hole), then it was skipped (35–44 ms).
 
 **Dependencies:** M1.12
 

@@ -5,14 +5,22 @@
 //! fails fast (I/O error, or REFUSED/NOTIMP/FORMERR) is not asked again for this query, so a
 //! refusing server can't cause a tight loop; one that timed out may be asked again. The total
 //! deadline bounds the whole thing, so the client hears SERVFAIL before its own retry.
+//!
+//! Which upstream: each one's health (`health.rs`) gives an adaptive timeout and a backoff
+//! after repeated failures. Among healthy upstreams not yet tried, the choice is random
+//! among those within 50 ms of the fastest, which spreads load and keeps every RTT fresh.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::time::Duration;
 
 use fenrir_dns_wire::{Header, QueryKey, write_query};
+use rand::SeedableRng;
+use rand::rngs::SmallRng;
+use rand::seq::IteratorRandom;
 use tokio::time::Instant;
 use tracing::trace;
 
+use crate::health::Health;
 use crate::{Resolve, ResolveError, ResolveMeta, RouteId, Transport, UpstreamError};
 
 /// At most this many upstreams; [`ResolveMeta::upstream`] is a `u8` index.
@@ -20,11 +28,14 @@ const MAX_UPSTREAMS: usize = 255;
 /// RCODEs that mean "this server won't answer this", not "this is the answer"
 /// (RFC 1035 §4.1.1): FORMERR, NOTIMP, REFUSED. SERVFAIL and NXDOMAIN are answers.
 const FAIL_OVER_RCODES: [u8; 3] = [1, 4, 5];
+/// Upstreams this much slower than the fastest are not chosen (SPEC-upstream §6).
+const SELECTION_BAND: Duration = Duration::from_millis(50);
 
 /// Forwarder limits. Defaults are in SPEC-upstream §5.
 #[derive(Clone, Debug)]
 pub struct ForwarderOptions {
-    /// How long one attempt waits for its reply (default 1 s).
+    /// How long one attempt waits for its reply (default 1 s) until an upstream has an RTT
+    /// sample; from then on its timeout adapts (SPEC-upstream §6).
     pub attempt_timeout: Duration,
     /// How long one `resolve` may take in total (default 4 s). Common stubs give up at 5 s.
     pub total_deadline: Duration,
@@ -48,8 +59,12 @@ impl Default for ForwarderOptions {
 #[derive(Debug)]
 pub struct Forwarder<T> {
     upstreams: Vec<T>,
+    health: Vec<Health>,
     options: ForwarderOptions,
     outstanding: Cell<usize>,
+    /// Picks among equally good upstreams. Not security-relevant: IDs and ports come from
+    /// the transports' CSPRNG.
+    rng: RefCell<SmallRng>,
 }
 
 impl<T: Transport> Forwarder<T> {
@@ -58,11 +73,20 @@ impl<T: Transport> Forwarder<T> {
     /// rejects both cases before this.
     pub fn new(mut upstreams: Vec<T>, options: ForwarderOptions) -> Self {
         upstreams.truncate(MAX_UPSTREAMS);
+        let health = upstreams.iter().map(|_| Health::default()).collect();
         Self {
             upstreams,
+            health,
             options,
             outstanding: Cell::new(0),
+            rng: RefCell::new(rand::make_rng()),
         }
+    }
+
+    /// Makes the selection among equally good upstreams reproducible (tests).
+    pub fn with_seed(self, seed: u64) -> Self {
+        *self.rng.borrow_mut() = SmallRng::seed_from_u64(seed);
+        self
     }
 
     /// The upstreams, in configuration order.
@@ -70,16 +94,37 @@ impl<T: Transport> Forwarder<T> {
         &self.upstreams
     }
 
-    /// The next upstream to try: the first one not yet tried in this round and not failed.
-    /// When every live upstream has been tried, a new round starts.
-    fn pick(&self, tried: &mut Set, failed: &Set) -> Option<u8> {
-        let live = || (0..self.upstreams.len()).filter_map(|i| u8::try_from(i).ok());
-        let fresh = live().find(|&i| !tried.contains(i) && !failed.contains(i));
-        let index = fresh.or_else(|| {
+    /// The next upstream to try (SPEC-upstream §6), or `None` if every one failed fast.
+    ///
+    /// Candidates are the upstreams not failed in this query and not yet tried in this round
+    /// (a new round starts when all were tried). Among the healthy ones, a random one within
+    /// 50 ms of the best smoothed RTT (unknown counts as best); if none is healthy, the one
+    /// whose backoff ends first: never refuse to try.
+    fn pick(&self, now: Instant, tried: &mut Set, failed: &Set) -> Option<u8> {
+        let pool = || {
+            (0..self.upstreams.len())
+                .filter_map(|i| u8::try_from(i).ok())
+                .filter(|&i| !failed.contains(i))
+        };
+        pool().next()?;
+        if pool().all(|i| tried.contains(i)) {
             *tried = Set::default();
-            live().find(|&i| !failed.contains(i))
-        })?;
+        }
+        let fresh = || pool().filter(|&i| !tried.contains(i));
+        let health = |i: u8| self.health.get(usize::from(i));
+        let srtt = |i: u8| health(i).and_then(Health::srtt).unwrap_or_default();
+        let healthy = || fresh().filter(|&i| health(i).is_some_and(|h| h.available(now)));
+        let index = match healthy().map(srtt).min() {
+            Some(best) => {
+                let in_band = healthy().filter(|&i| srtt(i) <= best + SELECTION_BAND);
+                in_band.choose(&mut *self.rng.borrow_mut())
+            }
+            None => fresh().min_by_key(|&i| health(i).and_then(Health::retry_at)),
+        }?;
         tried.insert(index);
+        if let Some(h) = health(index) {
+            h.claim(now);
+        }
         Some(index)
     }
 }
@@ -104,29 +149,45 @@ impl<T: Transport> Resolve for Forwarder<T> {
             if now >= total {
                 return Err(ResolveError::Timeout);
             }
-            let Some(index) = self.pick(&mut tried, &failed) else {
+            let Some(index) = self.pick(now, &mut tried, &failed) else {
                 return Err(ResolveError::AllFailed);
             };
-            let Some(upstream) = self.upstreams.get(usize::from(index)) else {
+            let (Some(upstream), Some(health)) = (
+                self.upstreams.get(usize::from(index)),
+                self.health.get(usize::from(index)),
+            ) else {
                 return Err(ResolveError::AllFailed);
             };
-            let deadline = (now + self.options.attempt_timeout).min(total);
-            match upstream.exchange(&mut query, key, deadline, out).await {
+            let attempt_end = now + health.timeout(self.options.attempt_timeout);
+            let deadline = attempt_end.min(total);
+            let result = upstream.exchange(&mut query, key, deadline, out).await;
+            let end = Instant::now();
+            match result {
                 Ok(()) if refuses(out) => {
                     trace!(upstream = index, "upstream refused, failing over");
                     out.clear();
                     failed.insert(index);
+                    health.failure(end);
                 }
                 Ok(()) => {
+                    let rtt = end - now;
+                    health.success(rtt);
                     return Ok(ResolveMeta {
                         upstream: index,
-                        rtt: now.elapsed(),
+                        rtt,
                     });
                 }
-                Err(UpstreamError::Timeout) => trace!(upstream = index, "attempt timed out"),
+                Err(UpstreamError::Timeout) => {
+                    trace!(upstream = index, "attempt timed out");
+                    // Cut short by the total deadline: no verdict on the upstream.
+                    if attempt_end <= total {
+                        health.failure(end);
+                    }
+                }
                 Err(error) => {
                     trace!(upstream = index, %error, "attempt failed");
                     failed.insert(index);
+                    health.failure(end);
                 }
             }
         }

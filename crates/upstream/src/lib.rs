@@ -19,6 +19,7 @@
 #![deny(clippy::indexing_slicing)]
 
 mod forwarder;
+mod health;
 mod resolve;
 mod tcp;
 mod transport;
