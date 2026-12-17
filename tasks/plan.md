@@ -60,7 +60,7 @@ Full detail (acceptance criteria, verification, files) is in [`todo.md`](todo.md
 - [x] M1.4 `NameBuf`: read, bound and normalize wire names
 - [x] M1.5 Header, `QueryView::parse`, `QueryKey`
 - [x] M1.6 Reply helpers: error responses, ID patch, question-case restore
-- [ ] M1.7 Differential proptest vs hickory-proto + first fuzz target
+- [x] M1.7 Differential proptest vs hickory-proto + first fuzz target
 
 **Checkpoint B:** dns-wire core done, fuzz smoke run clean → push.
 
@@ -187,11 +187,11 @@ are recorded in SPEC §3 and §8. Q4: Felix kept CI after discussing why it's ne
 8. **QueryEvent in M2:** `pipeline` depends on `query-log` (M4). Proposal: in M2 the pipeline
    emits to a `QueryEventSink` trait with a no-op implementation, and query-log implements it in M4.
 
-## 8. Prerequisites on the Mac (none installed yet)
+## 8. Prerequisites on the Mac
 
 | Needed by | Install |
 |---|---|
-| M1.7 (fuzz) | `rustup toolchain install nightly && cargo install cargo-fuzz` |
+| M1.7 (fuzz) | `rustup toolchain install nightly && cargo install cargo-fuzz` (installed in M1.7) |
 | M1.25 (loopback bench) | `brew install dnsperf` |
 | M3 (Pi build) | `brew install zig && cargo install cargo-zigbuild && rustup target add aarch64-unknown-linux-musl` |
 

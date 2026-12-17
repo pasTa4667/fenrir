@@ -1,0 +1,9 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b5ec090b94de8bb6af1bf2d381f301a673b0c10c27065b512324049dc471c530 # shrinks to g = Generated { id: 0, response: false, opcode: 0, flags: [false, false, false, false, false, false], rcode: 0, qname: ["--Aa0-A0"], qtype: 0, qclass: 0, owner: None }, edits = [(Index(9223372036854775808), 127)], cut = None, tail = []
+cc 976d441f0d3ec6ebb6057f0421a1b48764587a8feef67f0d63085d8ccdbcba15 # shrinks to g = Generated { id: 0, response: false, opcode: 0, flags: [false, false, false, false, false, false], rcode: 0, qname: ["A", "a00AAA0aAa-0-A"], qtype: 0, qclass: 0, owner: None }, edits = [(Index(2712756481427875238), 0)], cut = None, tail = []
+cc 4bba1ef174468292edd0170f1fb57b5e410eeba0d4e1d0b960212a4413714eac # shrinks to g = Generated { id: 0, response: false, opcode: 0, flags: [false, false, false, false, false, false], rcode: 0, qname: [], qtype: 0, qclass: 0, owner: None }, edits = [(Index(6510615555426900571), 1)], cut = None, tail = []

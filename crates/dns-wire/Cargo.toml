@@ -12,6 +12,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 hickory-proto.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

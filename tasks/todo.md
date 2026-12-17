@@ -203,24 +203,35 @@ hickory-proto 0.26 (dev-dependency, as approved). ~475 lines incl. tests (~60% t
 
 **Estimated scope:** S
 
-### - [ ] M1.7 Differential proptest vs hickory-proto + first fuzz target
+### - [x] M1.7 Differential proptest vs hickory-proto + first fuzz target
 
 **Description:** Checks the hand-written parser against hickory-proto, the oracle (SPEC §9),
 and sets up cargo-fuzz.
 
 **Acceptance criteria:**
-- [ ] A proptest generates queries with hickory-proto (random names including compression, types,
+- [x] A proptest generates queries with hickory-proto (random names including compression, types,
       classes, flags). For each, our `QueryView` agrees with hickory on id, flags, lowercased
       qname, qtype and qclass
-- [ ] Mutated bytes never cause a panic. Where we and hickory disagree on accept/reject, the
+- [x] Mutated bytes never cause a panic. Where we and hickory disagree on accept/reject, the
       difference is listed in SPEC-dns-wire with a reason
-- [ ] `fuzz/` crate (outside the workspace) with target `dns_query_parse`
+- [x] `fuzz/` crate (outside the workspace) with target `dns_query_parse`
       (parse → key → error response). A 60 s smoke run finds no crash (the full 10 min runs in M1.24)
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire --test differential`
-- [ ] `cargo +nightly fuzz run dns_query_parse -- -max_total_time=60`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire --test differential`
+- [x] `cargo +nightly fuzz run dns_query_parse -- -max_total_time=60`
+- [x] Gate passes
+
+**Implementation note:** Generator: hickory-built messages with random ID/flags/opcode/
+rcode, mixed-case names of 0–5 labels, any QTYPE/QCLASS, and an optional answer whose owner
+hickory compresses against the question (checked through `NameBuf::read` and its end offset).
+2,048 cases per property by default; 100,000 cases also passed in a one-off run. Disagreement
+classes are in SPEC-dns-wire §7. Each class was shown reachable by disabling it
+(`CompressedQuestion` via a deterministic test, as random mutation never reaches it). Corpus
+policy: `fuzz/corpus/` is ignored; crashes become inline unit tests. Smoke runs: 3 × 60 s,
+~37–41 M executions each, no crash. Installed nightly (minimal) + cargo-fuzz 0.13.2;
+rustup self-updated to 1.29.4 while installing. The nightly toolchain has no clippy/rustfmt, so
+the fuzz crate is checked with the pinned stable clippy/rustfmt.
 
 **Dependencies:** M1.6. Prerequisite: nightly + cargo-fuzz (plan §8)
 
@@ -230,7 +241,7 @@ and sets up cargo-fuzz.
 **Estimated scope:** S
 
 ### - [ ] Checkpoint B: dns-wire core
-- [ ] Gate passes. Fuzz smoke run is clean
+- [x] Gate passes. Fuzz smoke run is clean
 - [ ] Felix has reviewed M1.4–M1.7 → push, CI green
 
 ## Phase C: Walking skeleton (UDP end to end)

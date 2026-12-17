@@ -1,0 +1,24 @@
+[package]
+name = "fenrir-fuzz"
+description = "cargo-fuzz targets for Fenrir's wire parsers (SPEC.md §9). Needs nightly."
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fenrir-dns-wire = { path = "../crates/dns-wire" }
+
+# Kept out of the main workspace: it needs nightly and libFuzzer (root Cargo.toml `exclude`).
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "dns_query_parse"
+path = "fuzz_targets/dns_query_parse.rs"
+test = false
+doc = false
+bench = false

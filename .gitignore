@@ -1,7 +1,9 @@
 /target/
 .DS_Store
 
-# cargo-fuzz (corpus policy is decided in M1.7)
+# cargo-fuzz. The generated corpus stays local (it churns and is cheap to regrow); every crash
+# becomes a unit test with the input bytes inline, which is the durable record (SPEC.md §9).
 /fuzz/target/
 /fuzz/artifacts/
 /fuzz/coverage/
+/fuzz/corpus/

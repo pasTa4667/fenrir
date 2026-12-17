@@ -216,6 +216,25 @@ not `Vec::drain`. That extra machinery is out of scope for M1.
   60-second core smoke (M1.7), 600 seconds each before M1 closes (M1.24). Criterion:
   `QueryView::parse` + `key`. Default tests are hermetic; no live DNS lookups.
 
+## 7. Differences from hickory-proto (M1.7)
+
+`crates/dns-wire/tests/differential.rs` fails on any accept/reject disagreement outside
+this list. When both accept, header, question and lowercased name must agree.
+
+| We reject, hickory accepts | Reason |
+|---|---|
+| `QuestionCount` (QDCOUNT ≠ 1) | Lookup-path restriction (§3, RFC 9619 §4) |
+| `CompressedQuestion` | No name precedes the first question; hickory follows a pointer into the header (§3) |
+| `Name(UnsupportedLabelByte)` | Restricted dotted-ASCII representation (§2) |
+
+| We accept, hickory rejects | Reason |
+|---|---|
+| Malformed data after the question | Staged until M1.15: the parser stops at `question_end` (§3). The test requires hickory to accept the same header + question with the later sections removed |
+
+Checked to agree (not differences): names over 255 wire bytes, reserved label types
+`0x40`/`0x80`, forward pointers. Our 128-jump cap (§2) is stricter than needed for any
+message hickory produces; no generated or mutated input reached it.
+
 **Approval recorded:** Felix explicitly approved M1.3, including the restricted dotted-name
 representation, the reserved-label error refinement, and dropping post-OPT additionals.
 M1.3 is complete. Checkpoint A additionally requires the first push and hosted Linux/macOS
