@@ -224,16 +224,16 @@ pub enum BlockedAnswer {
 }
 /// An Extended DNS Error option (RFC 8914 §2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ede<'a> { pub info_code: u16, pub text: &'a str } // text "" = no EXTRA-TEXT
+pub struct Ede { pub info_code: u16, pub text: &'static str } // text "" = no EXTRA-TEXT
 pub const EDE_BLOCKED: u16 = 15;                                 // RFC 8914 §4.16
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlockedReply<'a> {
+pub struct BlockedReply {
     pub answer: BlockedAnswer,
     pub ttl: u32,             // address records
     pub payload_size: u16,    // our OPT's UDP size (server.max_udp_payload)
-    pub ede: Option<Ede<'a>>, // only written when the query has an OPT (M2.8)
+    pub ede: Option<Ede>,     // only written when the query has an OPT (M2.8)
 }
-pub fn write_blocked(q: &QueryView<'_>, reply: &BlockedReply<'_>, out: &mut Vec<u8>);
+pub fn write_blocked(q: &QueryView<'_>, reply: &BlockedReply, out: &mut Vec<u8>);
 ```
 
 **Shape** (D1 §3, SPEC §1.2). `out` is cleared, then:

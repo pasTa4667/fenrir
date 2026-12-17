@@ -1190,24 +1190,26 @@ This task only builds the bytes.
 
 **Estimated scope:** M
 
-### - [ ] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
+### - [x] M2.8 dns-wire: EDNS + Extended DNS Error in blocked replies
 
 **Description:** When the client sent EDNS, a blocked reply carries an OPT record with an
 Extended DNS Error (RFC 8914) saying why it was blocked: code 15 "Blocked" plus a short text.
 
 **Acceptance criteria:**
-- [ ] An OPT is added only if the query had one: our payload size, DO copied, version 0
-- [ ] The EDE option has code 15, with the INFO-TEXT `gravity`, `denylist`, `regex` or
+- [x] An OPT is added only if the query had one: our payload size, DO copied, version 0
+- [x] The EDE option has code 15, with the INFO-TEXT `gravity`, `denylist`, `regex` or
       `special` according to the `none` / `code` / `text` setting
-- [ ] Tests:
+- [x] Tests:
       - with and without a client OPT
       - each setting
       - hickory parses the EDE code and text
       - DO is echoed
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire`
-- [ ] Gate passes. Checked by hand with `dig` in M2.14 (`EDE: 15 (Blocked): (gravity)`)
+- [x] `cargo test -p fenrir-dns-wire`
+- [x] Gate passes. Checked by hand with `dig` in M2.14 (`EDE: 15 (Blocked): (gravity)`)
+
+**Implementation note:** `Ede { info_code, text: &'static str }` (not `Ede<'a>`: every text is a constant; SPEC-dns-wire §5a updated), `EDE_BLOCKED`, `BlockedReply.ede`. The `none`/`code`/`text` setting maps to `None` / `text: ""` / the reason text in the pipeline. 3 more tests (10 in `tests/blocked.rs`); hickory decodes EDE as an unknown option, so the tests check its raw bytes.
 
 **Dependencies:** M2.7
 

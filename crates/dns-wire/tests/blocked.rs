@@ -9,8 +9,9 @@
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 
-use fenrir_dns_wire::{BlockedAnswer, BlockedReply, QueryView, write_blocked};
+use fenrir_dns_wire::{BlockedAnswer, BlockedReply, EDE_BLOCKED, Ede, QueryView, write_blocked};
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query, ResponseCode};
+use hickory_proto::rr::rdata::opt::{EdnsCode, EdnsOption};
 use hickory_proto::rr::{DNSClass, Name, RData, RecordType};
 
 const A: u16 = 1;
@@ -36,12 +37,17 @@ fn query(name: &str, qtype: u16, class: DNSClass, edns: Option<bool>) -> Vec<u8>
 }
 
 fn write(packet: &[u8], answer: BlockedAnswer) -> Vec<u8> {
+    write_with_ede(packet, answer, None)
+}
+
+fn write_with_ede(packet: &[u8], answer: BlockedAnswer, ede: Option<Ede>) -> Vec<u8> {
     let q = QueryView::parse(packet).unwrap();
     let mut out = vec![0xaa; 7]; // stale bytes must be cleared
     let reply = BlockedReply {
         answer,
         ttl: 2,
         payload_size: 1232,
+        ede,
     };
     write_blocked(&q, &reply, &mut out);
     out
@@ -162,7 +168,71 @@ fn the_largest_reply_fits_in_512_bytes() {
     let label = "a".repeat(63);
     let name = format!("{label}.{label}.{label}.{}", "a".repeat(61));
     assert_eq!(name.len(), 253);
-    let out = write(&query(&name, ANY, DNSClass::IN, Some(true)), NULL);
+    let ede = Some(Ede {
+        info_code: EDE_BLOCKED,
+        text: "denylist",
+    });
+    let out = write_with_ede(&query(&name, ANY, DNSClass::IN, Some(true)), NULL, ede);
     assert!(out.len() < 512, "{} bytes", out.len());
     Message::from_vec(&out).unwrap();
+}
+
+/// The EDE option's raw data (INFO-CODE + EXTRA-TEXT), if the reply has one.
+fn ede_of(reply: &[u8]) -> Option<Vec<u8>> {
+    let m = Message::from_vec(reply).unwrap();
+    match m.edns?.options().get(EdnsCode::from(15)) {
+        Some(EdnsOption::Unknown(15, data)) => Some(data.clone()),
+        None => None,
+        other => panic!("unexpected option {other:?}"),
+    }
+}
+
+#[test]
+fn extended_dns_error_follows_the_setting() {
+    let packet = query("x.test", A, DNSClass::IN, Some(true));
+    let text = Some(Ede {
+        info_code: EDE_BLOCKED,
+        text: "gravity",
+    });
+    let code = Some(Ede {
+        info_code: EDE_BLOCKED,
+        text: "",
+    });
+    assert_eq!(
+        ede_of(&write_with_ede(&packet, NULL, text)).unwrap(),
+        b"\0\x0fgravity"
+    );
+    assert_eq!(
+        ede_of(&write_with_ede(&packet, NULL, code)).unwrap(),
+        [0, 15]
+    );
+    assert_eq!(ede_of(&write_with_ede(&packet, NULL, None)), None);
+    // The rest of the reply is unchanged by the option.
+    let m = Message::from_vec(&write_with_ede(&packet, BlockedAnswer::NxDomain, text)).unwrap();
+    assert_eq!(m.metadata.response_code, ResponseCode::NXDomain);
+    assert!(m.edns.unwrap().flags().dnssec_ok);
+}
+
+#[test]
+fn no_opt_means_no_extended_dns_error() {
+    let packet = query("x.test", A, DNSClass::IN, None);
+    let ede = Some(Ede {
+        info_code: EDE_BLOCKED,
+        text: "denylist",
+    });
+    let m = Message::from_vec(&write_with_ede(&packet, NULL, ede)).unwrap();
+    assert!(m.edns.is_none() && m.additionals.is_empty());
+}
+
+#[test]
+fn every_reason_text_round_trips() {
+    let packet = query("x.test", AAAA, DNSClass::IN, Some(false));
+    for text in ["gravity", "denylist", "regex", "special"] {
+        let ede = Some(Ede {
+            info_code: EDE_BLOCKED,
+            text,
+        });
+        let data = ede_of(&write_with_ede(&packet, NULL, ede)).unwrap();
+        assert_eq!((&data[..2], &data[2..]), (&[0, 15][..], text.as_bytes()));
+    }
 }

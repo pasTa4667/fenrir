@@ -7,6 +7,9 @@
 //! records name the question through a compression pointer (RFC 1035 §4.1.4) to offset 12,
 //! where the question's name always starts, so no name is ever copied twice.
 //!
+//! When the client speaks EDNS, the reply also says *why* with an Extended DNS Error
+//! (RFC 8914): INFO-CODE 15 "Blocked", plus an EXTRA-TEXT naming the list that matched.
+//!
 //! Like Pi-hole FTL, the reply carries no SOA record: without one, a downstream resolver
 //! can't cache the negative answer (RFC 2308 §5), so unblocking takes effect at once.
 
@@ -35,6 +38,20 @@ const CD: u8 = 0x10;
 const OPCODE_MASK: u8 = 0x78;
 /// DO is the top bit of the OPT flags (RFC 3225 §3).
 const DO_BIT: u8 = 0x80;
+/// OPTION-CODE of the Extended DNS Error option (RFC 8914 §2).
+const OPTION_EDE: u16 = 15;
+
+/// INFO-CODE 15, "Blocked": the operator's policy blocked the domain (RFC 8914 §4.16).
+pub const EDE_BLOCKED: u16 = 15;
+
+/// An Extended DNS Error option (RFC 8914 §2): why the answer is what it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ede {
+    /// The INFO-CODE, e.g. [`EDE_BLOCKED`].
+    pub info_code: u16,
+    /// The EXTRA-TEXT (UTF-8, for humans); `""` sends the code alone.
+    pub text: &'static str,
+}
 
 /// How a blocked query is answered. Policy picks it (SPEC-policy §4); [`write_blocked`]
 /// writes it.
@@ -65,6 +82,8 @@ pub struct BlockedReply {
     pub ttl: u32,
     /// The UDP payload size our OPT advertises, when the query had one.
     pub payload_size: u16,
+    /// The Extended DNS Error to add, when the query had an OPT.
+    pub ede: Option<Ede>,
 }
 
 /// Writes the reply to the blocked query `q` into `out` (cleared first).
@@ -72,8 +91,8 @@ pub struct BlockedReply {
 /// Header: ID, opcode, RD and CD copied; QR=1, RA=1; AA=1 only if address records follow;
 /// AD, TC and Z clear. The question is the client's, byte for byte (letter case included).
 /// Address records point to the question name and are written only for QCLASS IN. No
-/// authority records. If the query had an OPT, the reply gets one (RFC 6891 §7). Never more
-/// than ~350 bytes, so it's never truncated.
+/// authority records. If the query had an OPT, the reply gets one (RFC 6891 §7), with
+/// `reply.ede` in it. Never more than ~350 bytes with our texts, so it's never truncated.
 pub fn write_blocked(q: &QueryView<'_>, reply: &BlockedReply, out: &mut Vec<u8>) {
     out.clear();
     let (rcode, v4, v6) = match reply.answer {
@@ -110,8 +129,27 @@ pub fn write_blocked(q: &QueryView<'_>, reply: &BlockedReply, out: &mut Vec<u8>)
         out.extend_from_slice(&TYPE_OPT.to_be_bytes());
         out.extend_from_slice(&reply.payload_size.to_be_bytes());
         out.extend_from_slice(&[0, 0, flags, 0]); // extended RCODE 0, version 0
-        out.extend_from_slice(&[0, 0]); // RDLENGTH
+        match reply.ede {
+            None => out.extend_from_slice(&[0, 0]), // RDLENGTH
+            Some(ede) => write_ede(out, &ede),
+        }
     }
+}
+
+/// Appends the OPT RDATA with one EDE option: RDLENGTH, OPTION-CODE, OPTION-LENGTH,
+/// INFO-CODE, EXTRA-TEXT (RFC 8914 §2). A text too long for the lengths is left out.
+fn write_ede(out: &mut Vec<u8>, ede: &Ede) {
+    let text = ede.text.as_bytes();
+    let (Ok(option_len), Ok(rdlen)) =
+        (u16::try_from(2 + text.len()), u16::try_from(6 + text.len()))
+    else {
+        return write_ede(out, &Ede { text: "", ..*ede });
+    };
+    out.extend_from_slice(&rdlen.to_be_bytes());
+    out.extend_from_slice(&OPTION_EDE.to_be_bytes());
+    out.extend_from_slice(&option_len.to_be_bytes());
+    out.extend_from_slice(&ede.info_code.to_be_bytes());
+    out.extend_from_slice(text);
 }
 
 /// Appends one address record owned by the question name (RFC 1035 §4.1.3).

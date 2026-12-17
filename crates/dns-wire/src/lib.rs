@@ -22,7 +22,7 @@ mod request;
 mod response;
 mod rr;
 
-pub use blocked::{BlockedAnswer, BlockedReply, write_blocked};
+pub use blocked::{BlockedAnswer, BlockedReply, EDE_BLOCKED, Ede, write_blocked};
 pub use edns::Edns;
 pub use header::{Header, ParseError};
 pub use key::QueryKey;
