@@ -202,6 +202,7 @@ fn sync_dir(dir: &Path) -> io::Result<()> {
 }
 
 #[cfg(test)]
+#[allow(clippy::indexing_slicing, reason = "tests: a panic is a failed test")]
 mod tests {
     use super::*;
     use crate::format::{SEED_EXACT, SEED_SUFFIX};

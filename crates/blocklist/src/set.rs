@@ -54,6 +54,13 @@ impl AdlistSet {
     pub(crate) fn words(&self) -> &[u64; SET_WORDS] {
         &self.words
     }
+
+    /// ORs `word` into word `index`; out-of-range indices are ignored.
+    pub(crate) fn or_word(&mut self, index: usize, word: u64) {
+        if let Some(w) = self.words.get_mut(index) {
+            *w |= word;
+        }
+    }
 }
 
 fn position(id: AdlistId) -> (usize, u64) {

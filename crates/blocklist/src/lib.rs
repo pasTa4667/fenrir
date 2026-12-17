@@ -22,11 +22,16 @@
 //! adlists that contain a name, and `policy` decides what that means (ADR-002, A4 option c).
 //! The format and API contract is `SPEC-blocklist.md`.
 
+// The file is untrusted input (it may be corrupt): never index without a bounds check.
+#![deny(clippy::indexing_slicing)]
+
 mod build;
 mod format;
+mod read;
 mod set;
 
 pub use build::{BlocklistBuilder, BuildError, EntryKind, WriteError, write_atomic};
+pub use read::{Blocklist, OpenError};
 pub use set::{AdlistId, AdlistSet, MAX_ADLISTS};
 
 /// Most distinct adlist sets one file can hold: set ids are `u16`.

@@ -1050,27 +1050,27 @@ before any blocklist code is written.
 
 **Estimated scope:** M
 
-### - [ ] M2.4 blocklist: mmap reader + lookup ⚠
+### - [x] M2.4 blocklist: mmap reader + lookup ⚠
 
 **Description:** Opens `gravity.bin` with `mmap`, validates it, and answers "which adlists
 contain this name?" with a binary search, walking the suffixes when the file has ABP entries.
 This task holds the project's only `unsafe` (SPEC §8): mapping the file.
 
 **Acceptance criteria:**
-- [ ] `Blocklist::open(path)` checks, in order: size, magic, version, hash id, that N and M fit
+- [x] `Blocklist::open(path)` checks, in order: size, magic, version, hash id, that N and M fit
       the file exactly, alignment, then the checksum. Each check has its own error variant.
       A missing file is its own error, so the daemon can decide what it means
-- [ ] `Blocklist::empty()` exists for "no gravity yet". `from_bytes` shares all validation, so
+- [x] `Blocklist::empty()` exists for "no gravity yet". `from_bytes` shares all validation, so
       tests don't need files
-- [ ] The only `unsafe` is `Mmap::map`. `#[allow(unsafe_code)]` covers just that function,
+- [x] The only `unsafe` is `Mmap::map`. `#[allow(unsafe_code)]` covers just that function,
       with a `// SAFETY:` comment: the file is opened read-only, is only ever replaced by
       rename, and is never truncated in place
-- [ ] Lookup:
+- [x] Lookup:
       - an exact lookup (seed A) first
       - then, only if the flag is set, every suffix, including the name itself (seed B)
       - the result is the OR of all matching sets
       - no allocation and no unchecked indexing
-- [ ] Tests:
+- [x] Tests:
       - `||example.com^` matches `example.com` and `a.b.example.com`, but not
         `notexample.com` or `com`
       - an exact entry doesn't match subdomains
@@ -1080,8 +1080,10 @@ This task holds the project's only `unsafe` (SPEC §8): mapping the file.
         own error and never a panic
 
 **Verification:**
-- [ ] `cargo test -p fenrir-blocklist`
-- [ ] Gate passes. CI covers Linux after Checkpoint H
+- [x] `cargo test -p fenrir-blocklist`
+- [x] Gate passes. CI covers Linux after Checkpoint H
+
+**Implementation note:** `read.rs`: `Blocklist` over `Mmap` / `Vec<u8>` / nothing, the validation order of SPEC-blocklist §5, binary search with `get` reads only, `#![deny(clippy::indexing_slicing)]` for the whole crate (decision-log #42). A test flips every byte of a small file to 4 values: rejected or harmless, never a panic. Another replaces the file by rename while it's mapped. Linux mmap: checked in Docker at Checkpoint H.
 
 **Dependencies:** M2.3
 
