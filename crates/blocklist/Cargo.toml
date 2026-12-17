@@ -1,0 +1,15 @@
+[package]
+name = "fenrir-blocklist"
+description = "Fenrir's compiled blocklist: a hashed, sorted, memory-mapped domain set (gravity.bin)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+xxhash-rust.workspace = true
+
+[lints]
+workspace = true

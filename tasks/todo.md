@@ -1012,26 +1012,26 @@ before any blocklist code is written.
 
 **Estimated scope:** S (docs)
 
-### - [ ] M2.3 blocklist: builder + atomic writer
+### - [x] M2.3 blocklist: builder + atomic writer
 
 **Description:** Creates the `fenrir-blocklist` crate. The builder collects entries of the form
 (name, kind, adlist), merges duplicates into adlist sets and sorts them. It then writes
 `gravity.bin` in a way that never lets a reader see a half-written file.
 
 **Acceptance criteria:**
-- [ ] New crate `fenrir-blocklist` with `//!` docs covering hashing, struct-of-arrays and why
+- [x] New crate `fenrir-blocklist` with `//!` docs covering hashing, struct-of-arrays and why
       the file is memory-mapped. Workspace dependencies `xxhash-rust` (`xxh3`) and `memmap2` are
       added at the SPEC §3 versions
-- [ ] Builder:
+- [x] Builder:
       - one hash added from several adlists becomes one entry whose set holds all their bits
       - identical sets share one set id
       - passing the adlist limit or the set-id limit gives a typed error
-- [ ] Writer: `gravity.bin.tmp` → write → fsync → rename → fsync of the directory. On any
+- [x] Writer: `gravity.bin.tmp` → write → fsync → rename → fsync of the directory. On any
       error, the old file is untouched and the tmp file is removed
-- [ ] The header follows SPEC-blocklist. The suffix flag is set exactly when there's a suffix
+- [x] The header follows SPEC-blocklist. The suffix flag is set exactly when there's a suffix
       entry. The file ends with an xxh3 checksum. The output is byte-for-byte the same
       whatever order the input came in
-- [ ] Tests:
+- [x] Tests:
       - golden bytes for a 3-entry file
       - shuffled input gives identical output
       - dedupe and set merging
@@ -1039,8 +1039,10 @@ before any blocklist code is written.
       - a failed write (read-only directory) leaves the old file intact
 
 **Verification:**
-- [ ] `cargo test -p fenrir-blocklist`
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-blocklist`
+- [x] Gate passes
+
+**Implementation note:** New crate `fenrir-blocklist` (`set.rs` AdlistId/AdlistSet, `format.rs` layout constants, `build.rs` builder + `write_atomic`). xxhash-rust 0.8 (`xxh3`) added; memmap2 waits for M2.4, its first user. Golden test pins both seeds' hash values. The 65,536-set limit is tested for real (65,537 adlist pairs), not with a lowered test limit. 13 unit tests.
 
 **Dependencies:** M2.2
 
