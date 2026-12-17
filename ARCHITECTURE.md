@@ -444,7 +444,7 @@ stateDiagram-v2
 | 001 | Single `current_thread` runtime + `LocalSet`, shared-nothing hot path | M1 |
 | 002 | Gravity as hashed, sorted, memory-mapped struct-of-arrays file | M2 |
 | 003 | Cache stores wire bytes + TTL offsets | M3 |
-| 004 | Hand-written hot-path parser. hickory-proto for record types and as test oracle | M1 |
+| 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Proposed.** M1.3 review with [SPEC-dns-wire](SPEC-dns-wire.md) |
 | 005 | [Resolver dispatch](docs/adr/005-resolver-dispatch.md): an enum in the daemon, a generic pipeline, no `dyn` | **Accepted.** M1 (trait), M8–M9 (variants) |
 | 006 | rustls with the ring provider (cross-compiles cleanly to aarch64-musl) | M4 |
 | 007 | [Client access](docs/adr/007-client-access-local-subnets.md): directly connected subnets + `extra_networks`, lazy refresh | **Accepted.** M1 |

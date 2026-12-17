@@ -79,15 +79,20 @@ marked as such. Settles the dns-wire rows of plan §5. ADR-004 records the decis
 hand-written hot-path parser, with hickory-proto for record types and as the test oracle.
 
 **Acceptance criteria:**
-- [ ] Every public item has a signature, invariants, error variants and RFC references:
+- [x] Every public item has a signature, invariants, error variants and RFC references:
       `NameBuf`, `Header`, `QueryView`, `Edns`, `QueryKey`, error-response builder, `patch_id`,
       `restore_question_case`, `strip_opt`
-- [ ] Test plan: unit tests per error variant, differential tests vs hickory-proto, fuzz targets
-- [ ] `docs/adr/004-hand-written-hot-path-parser.md` written. ARCHITECTURE §10 links to it
+- [x] Test plan: unit tests per error variant, differential tests vs hickory-proto, fuzz targets
+- [x] `docs/adr/004-hand-written-hot-path-parser.md` written. ARCHITECTURE §10 links to it
 - [ ] Felix approves the spec
 
 **Verification:**
 - [ ] Manual: Felix's review. The spec answers every dns-wire row in plan §5
+
+**Review stop:** Draft ready; M1.3 is not complete and M1.4 must not start yet. Review the
+restricted dotted-ASCII names, the M1.4 reserved-label error refinement, and safe removal
+of OPT plus following additionals. ADR-004 is proposed, not accepted. No push yet: the
+Checkpoint A spec-approval gate remains open.
 
 **Dependencies:** M1.1
 
@@ -96,7 +101,7 @@ hand-written hot-path parser, with hickory-proto for record types and as the tes
 **Estimated scope:** S (docs)
 
 ### - [ ] Checkpoint A: Foundation
-- [ ] Gate passes, `cargo build --workspace` clean
+- [x] Gate passes, `cargo build --workspace` clean
 - [ ] `git push -u origin master`. CI green on Linux and macOS
 - [ ] Felix has approved SPEC-dns-wire
 

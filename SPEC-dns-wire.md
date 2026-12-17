@@ -1,0 +1,222 @@
+# Module spec: dns-wire
+
+> **Draft for Felix's review (M1.3); not approved for implementation.**
+> Package `fenrir-dns-wire`, `crates/dns-wire`. Implements SPEC §6; ADR-004 and ADR-008.
+> Signatures below are contracts, not code to add ahead of its task.
+
+## 1. Scope and invariants
+
+M1: bounded names, header/question views, shared query key, small reply writers, EDNS0,
+response-question matching and safe OPT removal. No sockets, clocks, policy or resolver.
+M1.4–M1.7 implement the core; M1.15 adds the RR walker/EDNS; M1.17 adds OPT removal.
+M2 adds blocked/local answers. M3 adds TTL/CNAME/SOA metadata for caching. Those later
+APIs are deliberately not fixed here; their module specs precede implementation.
+
+All parsing is allocation-free, iterative and bounds-checked. Header/query entry points
+reject input over 65,535 bytes; individual name reads are bounded independently (§2).
+Writers reuse caller-owned `Vec<u8>` capacity; callers reserve sufficient space when a
+zero-allocation path is required. No unchecked indexing, unsafe code, panics or recursion.
+On writer failure, `out` is empty; in-place operations leave the packet unchanged on error.
+Numeric fields use network byte order. Unknown QTYPE/QCLASS values remain numeric.
+
+## 2. Names (M1.4)
+
+```rust
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NameBuf { /* private bytes: [u8; 255], len: u8 */ }
+impl NameBuf {
+    pub fn read(packet: &[u8], offset: usize) -> Result<(Self, usize), NameError>;
+    pub fn as_str(&self) -> &str;
+}
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum NameError {
+    Truncated, NameTooLong, NonBackwardPointer, TooManyPointers,
+    ReservedLabelType(u8), UnsupportedLabelByte(u8),
+}
+```
+
+Proposed layout: lowercase **dotted ASCII**, no final dot; root is the empty string.
+Only ASCII A–Z fold to a–z (RFC 4343 §§2–3). Equality/hash use only the occupied bytes,
+not uninitialized/unused storage. Storage is initialized; cloning never allocates.
+Reject literal `.` or `\` inside a label, and bytes outside `0x21..=0x7e`.
+Underscores, hyphens, digits and punycode are accepted; no hostname/IDNA validation.
+This deliberately restricts DNS's arbitrary-octet labels (RFC 1035 §3.1). Rejection,
+rather than ambiguous dotted flattening, prevents distinct wire names sharing a key.
+Escaped/binary names require revisiting this representation, not lossy conversion.
+
+Expanded **wire** length includes every length octet and the root terminator and is ≤255
+(RFC 1035 §§2.3.4, 3.1); thus non-root dotted text is at most 253 bytes. Track wire length
+separately, including through pointers. Length bytes `01xxxxxx`/`10xxxxxx` yield
+`ReservedLabelType`; ordinary labels have six length bits and cannot exceed 63 bytes.
+There is intentionally no unreachable `LabelTooLong` variant on this wire-only API.
+This refines M1.4's wording: length-byte 64 is a reserved label type, not a 64-byte label.
+
+Compression (RFC 1035 §4.1.4; RFC 9267 §§2–3): read both pointer octets before use;
+target must precede that pointer and be in bounds. At most **128 pointer jumps** per
+name; reject the 129th. The jump cap and expanded-length cap also stop a backward pointer
+whose subsequent labels revisit the pointer. No claim that a backward check alone stops
+all cycles. `Truncated` covers an absent length/data/pointer byte or invalid start offset.
+Return the end offset at the original encoding (after its root or first pointer), never
+at the pointer target. No global pointer-target registry is needed in M1.
+
+## 3. Header, query and key (M1.5)
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Header {
+    pub id: u16, pub qr: bool, pub opcode: u8,
+    pub aa: bool, pub tc: bool, pub rd: bool, pub ra: bool,
+    pub ad: bool, pub cd: bool, pub rcode: u8,
+    pub qdcount: u16, pub ancount: u16, pub nscount: u16, pub arcount: u16,
+}
+impl Header { pub fn parse(packet: &[u8]) -> Result<Self, ParseError>; }
+#[derive(Debug)]
+pub struct QueryView<'a> { /* borrowed packet, header, inline name, offsets, EDNS */ }
+impl<'a> QueryView<'a> {
+    pub fn parse(packet: &'a [u8]) -> Result<Self, ParseError>;
+    pub fn packet(&self) -> &'a [u8];
+    pub fn header(&self) -> Header;
+    pub fn qname(&self) -> &NameBuf;
+    pub fn qtype(&self) -> u16;
+    pub fn qclass(&self) -> u16;
+    pub fn question_end(&self) -> usize;
+    pub fn key(&self) -> QueryKey;
+    pub fn edns(&self) -> Option<Edns>; // M1.15
+}
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct QueryKey {
+    pub qname: NameBuf, pub qtype: u16, pub qclass: u16,
+    pub dnssec_ok: bool, pub checking_disabled: bool,
+}
+```
+
+`Header::parse` requires 12 bytes and exposes flags/counts without semantic rejection
+(RFC 1035 §4.1.1); the unassigned Z bit is ignored. Reject overlong messages.
+`QueryView::parse` requires exactly one complete lookup question (RFC 1035 §4.1.2).
+RFC 9619 §4 forbids QDCOUNT>1 for QUERY but permits zero in other uses; rejecting zero
+here is Fenrir's lookup-path restriction, not a general DNS validity rule.
+Its first QNAME must be uncompressed: no legitimate preceding name exists before the
+first question; pointing into header bytes is not supported. `NameBuf::read` still
+supports compression for RR owners and general name reads. `question_end` includes
+QTYPE and QCLASS. The view borrows the packet and owns only bounded metadata.
+QR/opcode/QCLASS/RD handling belongs to the daemon: parsing is not permission to forward.
+
+Until M1.15 the parser stops at `question_end`, ignores subsequent bytes/counts and
+`key().dnssec_ok` is false. This is a staged core, not the finished EDNS implementation.
+At M1.15, walk all declared sections and require exact exhaustion; expose EDNS metadata.
+`key` clones the inline name; includes QTYPE, QCLASS, DO and CD exactly as ADR-008.
+It excludes ID, letter case, RD, EDNS size and options: the resolver rebuilds its upstream
+query rather than forwarding arbitrary client bytes (SPEC-upstream will define policy).
+The daemon must handle unsupported query semantics before entering this shared-key path.
+
+## 4. EDNS and record walking (M1.15)
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Edns {
+    pub udp_payload_size: u16, pub dnssec_ok: bool,
+    pub version: u8, pub extended_rcode: u8,
+}
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ParseError {
+    Truncated, MessageTooLong, QuestionCount(u16), CompressedQuestion,
+    Name(#[from] NameError), TrailingData,
+    OptOutsideAdditional, NonRootOpt, DuplicateOpt, MalformedOption,
+}
+```
+
+The first four errors and `Name` exist at M1.5; the remainder arrive with M1.15.
+Each RR: read its bounded owner name, 10-byte fixed fields, then exactly RDLENGTH bytes
+(RFC 1035 §4.1.3). Counts never justify reading past the packet; do not allocate by count.
+RR walking remains private until another crate needs a stable record-view contract.
+Ordinary RDATA stays opaque; RR-envelope validation is not full RDATA validation.
+RR owners are bounded wire names, not policy names: skipping them must allow arbitrary
+label octets even though conversion to `NameBuf` can reject them (§2).
+
+Recognize TYPE=41 anywhere, but accept it only once, in additional, with an owner encoded
+as a literal zero byte (RFC 6891 §§6.1.1–6.1.2). Decode CLASS as the *raw* advertised
+payload size and TTL as extended RCODE/version/flags. DO is bit 15; ignore unknown flags.
+Options are bounded `(code:u16, length:u16, data)` sequences; reject incomplete headers
+or values as `MalformedOption`, skip unknown well-formed options. No option allocations.
+Version >0 is structurally valid; the daemon returns BADVERS (RFC 6891 §6.1.3).
+Server payload clamping, upstream EDNS policy and option support live in their own specs.
+
+## 5. Reply helpers (M1.6; OPT support M1.15/M1.17)
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rcode { NoError, FormErr, ServFail, NxDomain, NotImp, Refused, BadVers }
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum WriteError { EdnsRequired }
+pub fn write_error_response(q: &QueryView<'_>, rcode: Rcode, out: &mut Vec<u8>)
+    -> Result<(), WriteError>;
+pub fn write_formerr(packet: &[u8], out: &mut Vec<u8>) -> bool;
+pub fn patch_id(packet: &mut [u8], id: u16) -> bool;
+pub fn restore_question_case(reply: &mut [u8], q: &QueryView<'_>) -> bool;
+pub fn response_matches(reply: &[u8], id: u16, key: &QueryKey) -> bool;
+pub fn strip_opt(packet: &mut Vec<u8>) -> Result<bool, ParseError>; // M1.17
+```
+
+`Rcode` maps to 0,1,2,3,4,5,16 respectively (RFC 1035 §4.1.1; RFC 6891 §6.1.3).
+The error builder clears `out`; copies ID/opcode/RD/CD; sets QR=1 and **RA=1** (recursive
+forwarding is available); clears AA/TC/AD/Z. Copies the complete original question;
+QDCOUNT=1, ANCOUNT=NSCOUNT=0. ARCOUNT=0 without EDNS, 1 with a generated OPT.
+`NoError` is an empty successful answer for truncation/NODATA callers, not recursion.
+Before M1.15 the builder emits no OPT. Afterwards, an EDNS query gets one empty OPT,
+version=0, payload=1232, DO copied, extended RCODE from `rcode`, other flags/options zero.
+No OPT for non-EDNS clients (RFC 6891 §7). BADVERS without EDNS gives `EdnsRequired`.
+The 1232 value is M1's local advertised capability; server/upstream specs must agree.
+
+`write_formerr` clears `out`; returns false for <12 or >65,535 bytes, or QR=1 (silent drop).
+Otherwise recovers only validated data: header ID/opcode/RD/CD, QR/RA=1, remaining flags
+zero. Includes a valid uncompressed single question if available, else QDCOUNT=0.
+If the bounded section walk identifies an OPT before an EDNS semantic/option error,
+include a minimal version-0 OPT even when the complete query is invalid (RFC 6891 §7).
+Do not guess OPT presence from raw byte patterns. If structural truncation prevents
+identification, use header/question only. This helper emits FORMERR, not BADVERS.
+
+`patch_id` requires ≥12 bytes; replaces only bytes 0–1; false leaves bytes unchanged.
+`restore_question_case` requires a complete, uncompressed, single reply question with
+matching normalized name/type/class and QR=1. Copies only the client's encoded QNAME,
+never inserts/removes bytes; false leaves reply unchanged. This preserves compression
+pointer offsets and handles case-randomizing clients (RFC 4343 §4.1).
+`response_matches` requires QR=1, opcode=QUERY, matching ID and one complete matching
+question; compares the normalized qname/type/class, not DO/CD in the response flags.
+It validates the question, not all response RDATA; transport separately checks source
+IP/port (RFC 5452 §9.1). A short TC reply can match and trigger TCP before an RR walk.
+
+`strip_opt` first validates the complete header/question/RR envelopes and OPT rules;
+returns false unchanged if absent. **Proposed safe M1 policy:** truncate at OPT's start
+and remove that OPT plus any following additional RRs; ARCOUNT becomes the number before
+OPT. Never shift remaining wire bytes: opaque RDATA may contain compression pointers.
+Answer/authority and preceding additional records stay byte-for-byte, apart from ARCOUNT.
+This accepts OPT anywhere (RFC 6891 §6.1.1), at the cost of discarding optional trailing
+additional data. Signed transactions (TSIG/SIG(0)) cannot use this rewriting path and
+must be rejected before forwarding; settle their daemon response in SPEC-daemon.
+Removing only a middle OPT while retaining all later records needs safe re-encoding,
+not `Vec::drain`. That extra machinery is not proposed for M1.
+
+## 6. Verification and review gate
+
+- Unit tests for **every** declared error variant and each false-return path; exact flag,
+  count and buffer-mutation assertions; decode all generated replies with hickory-proto.
+- Names: root, mixed case, 63-byte label, expanded length 255/256, truncated label/pointer,
+  pointer chain at 128/129, self/forward/backward-cycle pointers, both reserved types,
+  dot/backslash/non-printable rejection, original-offset return; no allocations.
+- Keys: case/ID/size do not differ; QTYPE/QCLASS/DO/CD do. Match failures: ID, question,
+  QR, opcode, short data. Case restore preserves length, answer bytes and pointer targets.
+- EDNS: no OPT, raw size 0/511/512/1232/65535, DO, nonzero version/extended RCODE,
+  duplicate/non-root/wrong-section OPT, malformed options/RDLENGTH/counts/trailing bytes.
+  Strip first/middle/last OPT; prove remaining counts and compressed names still decode.
+- Differential proptest (M1.7, extended M1.15): valid supported-domain messages agree on
+  header/question/EDNS with hickory. Document intentional rejection differences: unusual
+  label octets, first-question compression, pointer hardening, single question, trailing
+  bytes. Mutations never panic; investigate every unclassified oracle disagreement.
+- Fuzz `dns_query_parse` (parse → key → reply) and `dns_response_walk` (match → walk → strip).
+  60-second core smoke (M1.7), 600 seconds each before M1 closes (M1.24). Criterion:
+  `QueryView::parse` + `key`. Default tests are hermetic; no live DNS lookups.
+
+**Felix's approval is required before M1.4.** Review especially the restricted dotted-name
+representation, the reserved-label error refinement, and dropping post-OPT additionals.
+M1.3 remains pending until approved. Checkpoint A also needs the first push and hosted
+Linux/macOS CI green; no push is implied by approval of this draft's existence.
