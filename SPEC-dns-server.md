@@ -293,6 +293,18 @@ can't be bound. Timeouts use `tokio::time::pause` where the code allows it.
   loopback refuses a `127.0.0.1` client over UDP and TCP, handler never called, reply
   size ≤ query size; a malformed query from a denied client gets nothing.
 
+## 11a. As built (M1)
+
+Additions to the interfaces above, made while implementing (`decision-log.md`):
+- `Server::with_acl(handler, options, acl)`; `Server::new` uses `ClientAcl::system()`
+  (loopback + host subnets; loopback only if `getifaddrs` fails).
+- `ClientAcl::system()`, `ClientAcl::deny_loopback()` (tests: refuse a loopback client),
+  `IpNet::new` / `IpNet::contains`, `InvalidIpNet` (the `FromStr` error).
+- `TcpListener<H>` has the same `local_addr()` / `run()` as `UdpListener<H>`.
+- M1.18 found that sequential TCP processing (decision 5) gives pipelining clients
+  head-of-line blocking: `dnsperf -m tcp` averaged 2.9 s per query against Quad9
+  (`bench/results/2026-12-17-M1.md`). Stub resolvers are unaffected. Up for review.
+
 ## 12. Decisions (approved)
 
 1. **Server parses once**, `Request.query: QueryView` (§3). Malformed input never

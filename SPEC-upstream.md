@@ -244,6 +244,20 @@ All tests use FakeUpstream on loopback; timing tests use `tokio::time::pause`.
   waiters; a dropped waiter doesn't stop the others; the map is empty afterwards; the key
   limit makes the 1,025th key go uncoalesced.
 
+## 10a. As built (M1)
+
+Additions to §2, made while implementing (`decision-log.md`):
+- `UdpTransport::server()`, `UdpTransport::mismatched()` (the §3 counter);
+  `TcpTransport::new(server)`, `Do53Transport::new(server)`, `Do53Transport::udp()`.
+- `Forwarder::upstreams()`, `Forwarder::with_seed(seed)` (reproducible selection in tests).
+  `Forwarder::new` keeps `-> Self`: it uses the first 255 upstreams; with none, every query
+  is `AllFailed` (the daemon's config check rejects both).
+- `Coalescing::new(inner)`, `with_limits(max_keys, max_waiters)`, `inner()`, `in_flight()`.
+- §6: the attempt timeout also doubles per consecutive failure (RFC 6298 §5.5).
+- FakeUpstream serves TCP on its UDP port, records `Received { bytes, from, tcp }`, has
+  `wait_for_queries(n)` (real-time wait, safe with a paused clock), and its forged replies
+  answer `192.0.2.66`, so accepting one fails a test.
+
 ## 11. Decisions (approved)
 
 1. Upstream query built from `QueryKey` via new dns-wire `write_query` (§2).

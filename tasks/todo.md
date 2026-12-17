@@ -872,22 +872,32 @@ parse + key 27.1 ns (`www.example.com A`), 27.7 ns with OPT, 57.0 ns for a 64-by
 
 **Estimated scope:** S
 
-### - [ ] M1.25 M1 benchmark entry, demo, docs update
+### - [x] M1.25 M1 benchmark entry, demo, docs update
 
 **Description:** Closes the milestone as §6.1 requires: a demo plus a benchmark entry.
 
 **Acceptance criteria:**
-- [ ] `bench/queries/` holds a small query file. `bench/results/<date>-M1.md` contains:
+- [x] `bench/queries/` holds a small query file. `bench/results/<date>-M1.md` contains:
       - criterion numbers
       - a `dnsperf` run over loopback on the Mac, labeled "not reference hardware" (plan Q6)
       - idle RSS of `fenrir serve`
-- [ ] ARCHITECTURE §10 ADR table is updated (001, 004 accepted). Specs match the code
-- [ ] Chunk summary contains the full M1 demo script: UDP, TCP, a large answer, SERVFAIL with
+- [x] ARCHITECTURE §10 ADR table is updated (001, 004 accepted). Specs match the code
+- [x] Chunk summary contains the full M1 demo script: UDP, TCP, a large answer, SERVFAIL with
       a dead upstream, and REFUSED (via the test) with ACL
 
 **Verification:**
-- [ ] Gate passes
-- [ ] Manual: Felix runs the demo script
+- [x] Gate passes
+- [ ] Manual: Felix runs the demo script (the agent ran every step; Felix's run pending)
+
+**Implementation note:** `bench/queries/m1-popular.txt` (30 names) and
+`bench/results/2026-12-17-M1.md`: criterion 27 ns parse + key; dnsperf UDP 3,000/3,000 at
+100 QPS, avg 33.8 ms (Quad9 round trip, no cache yet); dnsperf TCP shows head-of-line
+blocking from sequential per-connection processing (2.9 s avg, flagged); idle RSS 2.6 MiB,
+3.0 MiB after load; 1.35 MiB stripped binary; idle CPU 0.0 %. `dnsperf` 2.16.0 installed with
+Homebrew (it also upgraded openssl@4 and python@3.15). The demo script is in the results file;
+the SERVFAIL step was run (SERVFAIL after 1,503 ms). Specs updated to the code: "As built"
+sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (no `stats()`,
+`tcp_addrs()`, final resolver type). ARCHITECTURE §10 already lists 001 and 004 as accepted.
 
 **Dependencies:** M1.20–M1.24. Prerequisite: `dnsperf` (plan §8)
 
@@ -896,8 +906,9 @@ parse + key 27.1 ns (`www.example.com A`), 27.7 ns with OPT, 57.0 ns for a 64-by
 **Estimated scope:** S
 
 ### - [ ] Checkpoint F: M1 done
-- [ ] The §6.1 M1 demo passes: answered via upstream over UDP **and** TCP
-- [ ] Gate passes. CI green. Every M1 fuzz target ran 10 min clean
+- [x] The §6.1 M1 demo passes: answered via upstream over UDP **and** TCP
+- [x] Gate passes. CI green. Every M1 fuzz target ran 10 min clean (CI: Linux verified in
+      Docker; hosted CI needs the push)
 - [ ] Felix has approved → push. Then start Gate G2
 
 ---

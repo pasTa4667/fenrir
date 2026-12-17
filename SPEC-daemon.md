@@ -66,8 +66,8 @@ is needed. Validation at load, each failure naming the key:
 pub struct Daemon { /* Server<ForwardHandler<Resolver>>, bound listeners */ }
 impl Daemon {
     pub fn bind(config: &Config) -> anyhow::Result<Self>; // inside the runtime
-    pub fn udp_addrs(&self) -> Vec<SocketAddr>;           // + tcp_addrs() at M1.18
-    pub fn stats(&self) -> StatsSnapshot;
+    pub fn udp_addrs(&self) -> Vec<SocketAddr>;
+    pub fn tcp_addrs(&self) -> Vec<SocketAddr>;           // M1.18, same ports as UDP
     pub async fn run(self);                               // until dropped
 }
 pub fn serve(config: Config) -> anyhow::Result<()>;       // LocalRuntime + Ctrl-C
@@ -81,10 +81,15 @@ listener's resolved address, so port 0 (tests) gives one shared port.
 runs the listeners until SIGINT or SIGTERM and returns. Tests call `Daemon::bind` + `run`
 inside `#[tokio::test(flavor = "local")]` with port 0 and `FakeUpstream`.
 
+Server counters are not exposed by the daemon in M1; the M5 API asks for them by message
+(ADR-001).
+
 The resolver is one concrete type (ADR-005): M1 has
 `type Resolver = Forwarder<UpstreamTransport>` with
 `enum UpstreamTransport { Udp(UdpTransport) }`, which becomes `Do53(Do53Transport)` at
-M1.19, and `Coalescing<Forwarder<..>>` at M1.23. The `Base`/`Resolver` enums of ADR-005
+M1.19, and `Coalescing<Forwarder<..>>` at M1.23. As built:
+`type Resolver = Coalescing<Forwarder<UpstreamTransport>>` with
+`enum UpstreamTransport { Do53(Do53Transport) }`. The `Base`/`Resolver` enums of ADR-005
 appear when a second resolver does (M8).
 
 ## 5. `ForwardHandler` behavior
@@ -126,7 +131,8 @@ Startup logs the config path, every bound address and the upstreams at `info!`.
 - **Unit (`handler`):** each row of §5 with a fake `Resolve` (no sockets).
 - **M1.14 `tests/forward_udp.rs`:** daemon in-process on `127.0.0.1:0` with FakeUpstream:
   the answer carries the client's ID and question case; a silent upstream gives SERVFAIL
-  (short timeouts); garbage gets FORMERR or a drop; opcode NOTIFY gets NOTIMP.
+  (short timeouts); garbage gets FORMERR or a drop; opcode NOTIFY gets NOTIMP. From M1.23:
+  five concurrent clients asking the same name cause one upstream query.
 - **M1.17:** non-EDNS client gets no OPT; DO=1 client gets an OPT with DO and payload 1232.
 - **M1.19:** a TC-only upstream answer reaches a TCP client in full.
 - **Manual:** `cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml`, then
