@@ -1,0 +1,24 @@
+[package]
+name = "fenrir-pipeline"
+description = "Fenrir's hot path: policy decision, blocked answers, forwarding, query events"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+arc-swap.workspace = true
+fenrir-dns-server.workspace = true
+fenrir-dns-wire.workspace = true
+fenrir-policy.workspace = true
+fenrir-upstream.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+fenrir-testkit.workspace = true
+hickory-proto.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

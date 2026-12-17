@@ -1358,20 +1358,20 @@ every block decision to the reply the client gets, using the blocking-mode table
 
 **Estimated scope:** S (docs)
 
-### - [ ] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
+### - [x] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
 
 **Description:** Creates the `fenrir-pipeline` crate. The M1 handler's logic moves into the
 pipeline, which adds the policy step: blocked queries are answered locally, and everything else
 goes to the resolver as before.
 
 **Acceptance criteria:**
-- [ ] `Pipeline<R: Resolve>` per SPEC-pipeline, generic (ADR-005). `ForwardHandler` is removed
+- [x] `Pipeline<R: Resolve>` per SPEC-pipeline, generic (ADR-005). `ForwardHandler` is removed
       from the daemon, and its tests move here and still pass
-- [ ] The blocked path is `decide` → reply selection → dns-wire synthesis with the client's
+- [x] The blocked path is `decide` → reply selection → dns-wire synthesis with the client's
       EDNS → `Outcome::Reply`. It never calls the resolver
-- [ ] The snapshot is loaded once per query (`ArcSwap::load`). Each query sends one
+- [x] The snapshot is loaded once per query (`ArcSwap::load`). Each query sends one
       `QueryEvent` to the sink (a no-op in M2)
-- [ ] Tests with a fake `Resolve` that counts calls:
+- [x] Tests with a fake `Resolve` that counts calls:
       - a blocked query → 0 resolver calls and the right reply
       - an allowed query is forwarded unchanged
       - `IP` mode uses `Request.local`
@@ -1379,9 +1379,11 @@ goes to the resolver as before.
       - a snapshot swapped between two queries applies to the second
 
 **Verification:**
-- [ ] `cargo test -p fenrir-pipeline`
-- [ ] `cargo test -p fenrir`: the M1 end-to-end tests are unchanged
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-pipeline`
+- [x] `cargo test -p fenrir`: the M1 end-to-end tests are unchanged
+- [x] Gate passes
+
+**Implementation note:** New crate `fenrir-pipeline` (`pipeline.rs`, `event.rs`). `ForwardHandler` deleted; its 8 tests moved to `crates/pipeline/tests/pipeline.rs` (merged into 6, same assertions, plus event checks) next to 4 new ones (blocked path with 0 resolver calls and EDE, IP mode with `Request.local` v4/v6, special domain, snapshot swap). The daemon uses `Pipeline<Resolver, NoopSink>` with a default policy until M2.14; `Daemon::bind(&config)` and the M1 end-to-end tests are unchanged and pass. Not split: the move is a deletion, and the new crate is ~200 lines.
 
 **Dependencies:** M2.8, M2.11, M2.12
 

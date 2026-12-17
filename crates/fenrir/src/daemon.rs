@@ -1,13 +1,17 @@
-//! Runtime wiring (SPEC-daemon §4): one `LocalRuntime` (ADR-001), the listeners, the
-//! forwarder, and shutdown on SIGINT/SIGTERM.
+//! Runtime wiring (SPEC-daemon §4): one `LocalRuntime` (ADR-001), the listeners, the pipeline,
+//! the forwarder, and shutdown on SIGINT/SIGTERM.
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 
 use anyhow::Context;
+use arc_swap::ArcSwap;
 use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
 };
 use fenrir_dns_wire::QueryKey;
+use fenrir_pipeline::{NoopSink, Pipeline};
+use fenrir_policy::PolicyBuilder;
 use fenrir_upstream::{
     Coalescing, Do53Transport, Forwarder, ForwarderOptions, Transport, UpstreamError,
 };
@@ -17,7 +21,7 @@ use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::{Config, ForwardHandler};
+use crate::Config;
 
 /// How the daemon reaches an upstream. One concrete enum instead of `dyn` (ADR-005); DoT and
 /// DoH join it at M7.
@@ -44,7 +48,7 @@ impl Transport for UpstreamTransport {
 /// The daemon's one resolver type (ADR-005): the forwarder, with identical in-flight
 /// queries coalesced (SPEC-upstream §8).
 pub type Resolver = Coalescing<Forwarder<UpstreamTransport>>;
-type Handler = ForwardHandler<Resolver>;
+type Handler = Pipeline<Resolver, NoopSink>;
 
 /// Every socket bound, ready to [`run`](Self::run).
 pub struct Daemon {
@@ -53,7 +57,8 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Builds the forwarder and binds every listener. Call it inside the runtime.
+    /// Builds the forwarder and the pipeline (with a default policy until M2.14) and binds
+    /// every listener. Call it inside the runtime.
     pub fn bind(config: &Config) -> anyhow::Result<Self> {
         let up = &config.upstream;
         let upstreams = up
@@ -77,7 +82,8 @@ impl Daemon {
             ..ServerOptions::default()
         };
         let resolver = Coalescing::new(forwarder);
-        let handler = ForwardHandler::new(resolver, config.server.max_udp_payload);
+        let policy = Arc::new(ArcSwap::from_pointee(PolicyBuilder::new().build()?));
+        let handler = Pipeline::new(resolver, policy, NoopSink, config.server.max_udp_payload);
         let extra = config.server.extra_networks.iter().map(|n| n.0).collect();
         let acl = ClientAcl::new(extra, Box::new(SystemInterfaces))
             .context("reading interface addresses for the client ACL")?;

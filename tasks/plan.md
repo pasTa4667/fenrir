@@ -320,7 +320,7 @@ tested → push.
 
 **Phase J: Pipeline + daemon**
 - [x] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
-- [ ] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
+- [x] M2.13 pipeline: `Pipeline<R: Resolve>` replaces `ForwardHandler`
 - [ ] M2.14 daemon: list files → `gravity.bin` → snapshot → `ArcSwap` (M2 demo)
 - [ ] M2.15 M2 benchmark entry, demo, docs
 
