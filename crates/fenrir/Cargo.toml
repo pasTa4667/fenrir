@@ -8,6 +8,20 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+fenrir-dns-server.workspace = true
+fenrir-dns-wire.workspace = true
+fenrir-upstream.workspace = true
+serde.workspace = true
+tokio.workspace = true
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+fenrir-testkit.workspace = true
+hickory-proto.workspace = true
 
 [lints]
 workspace = true
