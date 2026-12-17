@@ -59,6 +59,17 @@ impl NameBuf {
     /// Returns the normalized name and the offset just past the name's *original* encoding:
     /// after its root label or after its first pointer, never inside a pointer target.
     pub fn read(packet: &[u8], offset: usize) -> Result<(Self, usize), NameError> {
+        Self::read_with_jumps(packet, offset, MAX_POINTER_JUMPS)
+    }
+
+    /// [`NameBuf::read`] with a custom jump budget. With `max_jumps = 0` any pointer fails with
+    /// [`NameError::TooManyPointers`] before it is followed: that's how the first question
+    /// rejects compression.
+    pub(crate) fn read_with_jumps(
+        packet: &[u8],
+        offset: usize,
+        max_jumps: u32,
+    ) -> Result<(Self, usize), NameError> {
         let mut name = Self {
             bytes: [0; CAPACITY],
             len: 0,
@@ -90,13 +101,13 @@ impl NameBuf {
                 }
                 0b11 => {
                     let low = *packet.get(pos + 1).ok_or(NameError::Truncated)?;
+                    jumps += 1;
+                    if jumps > max_jumps {
+                        return Err(NameError::TooManyPointers);
+                    }
                     let target = usize::from(u16::from_be_bytes([len_octet & 0x3f, low]));
                     if target >= pos {
                         return Err(NameError::NonBackwardPointer);
-                    }
-                    jumps += 1;
-                    if jumps > MAX_POINTER_JUMPS {
-                        return Err(NameError::TooManyPointers);
                     }
                     end.get_or_insert(pos + 2);
                     pos = target;

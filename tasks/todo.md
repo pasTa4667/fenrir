@@ -140,23 +140,30 @@ fails at least one test. "No heap allocation" is shown structurally (`[u8; 255]`
 
 **Estimated scope:** S
 
-### - [ ] M1.5 Header, `QueryView::parse`, `QueryKey`
+### - [x] M1.5 Header, `QueryView::parse`, `QueryKey`
 
 **Description:** A zero-copy view of a query, built as in SPEC §8: header flags and counts
 (RFC 1035 §4.1.1), exactly one question (RFC 9619), and the shared `QueryKey` (ADR-008).
 The DO bit is always `false` until EDNS parsing lands in M1.15.
 
 **Acceptance criteria:**
-- [ ] `Header` reads id, QR, opcode, AA, TC, RD, RA, AD, CD, rcode and the 4 counts from 12 bytes,
+- [x] `Header` reads id, QR, opcode, AA, TC, RD, RA, AD, CD, rcode and the 4 counts from 12 bytes,
       without allocating
-- [ ] `QueryView::parse` rejects packets shorter than 12 bytes, QDCOUNT ≠ 1 and a truncated
+- [x] `QueryView::parse` rejects packets shorter than 12 bytes, QDCOUNT ≠ 1 and a truncated
       question. It records `question_end`
-- [ ] `QueryView::key()` builds `QueryKey` without allocating. Letter case is ignored;
+- [x] `QueryView::key()` builds `QueryKey` without allocating. Letter case is ignored;
       a different CD bit gives a different key
 
 **Verification:**
-- [ ] `cargo test -p fenrir-dns-wire query` covers every `ParseError` variant and the key-equality cases
-- [ ] Gate passes
+- [x] `cargo test -p fenrir-dns-wire query` covers every `ParseError` variant and the key-equality cases
+- [x] Gate passes
+
+**Implementation note:** `ParseError` lives in `header.rs` (M1.5 variants only). The
+first QNAME is read with a zero pointer-jump budget, so a pointer is rejected as
+`CompressedQuestion` before it is followed into header bytes; this reorders the jump-cap check
+before the backward check in `NameBuf` (no behavior change for `read`). 13 new tests; the
+`query_*` set covers all five M1.5 `ParseError` variants. ~445 lines incl. tests, above the
+~300 guide, because tests per variant dominate.
 
 **Dependencies:** M1.4
 
