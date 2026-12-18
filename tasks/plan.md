@@ -416,7 +416,7 @@ blocked and cache-hit paths make zero allocations → push.
 
 **Phase L: Numbers**
 - [x] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
-- [ ] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
+- [x] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
 - [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi
 
 **Checkpoint L (M3 done):** cache hits are allocation-free; first Pi numbers recorded → push.

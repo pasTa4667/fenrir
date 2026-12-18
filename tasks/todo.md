@@ -1646,18 +1646,20 @@ cost per operation, then keep or replace LRU.
 
 **Estimated scope:** M
 
-### - [ ] M3.8 `bench/` harness
+### - [x] M3.8 `bench/` harness
 
 **Description:** Repeatable load runs: query files, one dnsperf script for the Mac and the Pi,
 and criterion numbers for a cache hit.
 
 **Acceptance criteria:**
-- [ ] `bench/queries/cached.txt` (SPEC §5 name), `bench/dnsperf.sh` (target, file, duration,
+- [x] `bench/queries/cached.txt` (SPEC §5 name), `bench/dnsperf.sh` (target, file, duration,
       QPS; prints the dnsperf summary and the daemon's RSS when local)
-- [ ] criterion: `Cache::get` hit and a pipeline cache hit (`crates/pipeline/benches/hit.rs`)
-- [ ] A Mac loopback run of the cache-hit load ("not reference hardware")
+- [x] criterion: `Cache::get` hit and a pipeline cache hit (`crates/pipeline/benches/hit.rs`)
+- [x] A Mac loopback run of the cache-hit load ("not reference hardware")
 
 **Verification:** `cargo bench -p fenrir-cache`, `bench/dnsperf.sh` against the dev daemon.
+
+**Implementation note:** `bench/queries/cached.txt` (the 30 popular names of M1), `bench/dnsperf.sh` (warm-up pass, timed run, RSS with `FENRIR_PID`), `crates/cache/benches/hit.rs` (get hit 28 ns, miss 18 ns, insert 213 ns), `crates/pipeline/benches/hit.rs` (`handle` cache hit 208–210 ns, blocked 105 ns). Mac loopback: cache hits at 20k QPS, 41 µs avg UDP / 39 µs TCP, 0 lost; ~97k QPS unlimited (dnsperf-bound); RSS 4.3 → 5.2 MiB. All in `bench/results/2026-12-18-M3.md`.
 
 **Dependencies:** M3.5. **Files:** `bench/*`, `crates/cache/benches/*`, `crates/pipeline/benches/*`
 

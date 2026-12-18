@@ -484,6 +484,7 @@ name = "fenrir-pipeline"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "criterion",
  "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
