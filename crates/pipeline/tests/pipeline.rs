@@ -177,6 +177,53 @@ async fn route_change_never_reuses_default_cached_answer() {
     assert_eq!(h.calls(), 3);
 }
 
+#[tokio::test(flavor = "local")]
+async fn local_answers_and_cached_cname_use_current_client_rules() {
+    let mut b = PolicyBuilder::new();
+    b.local("host.test", 1, "192.0.2.9", 60).unwrap();
+    let h = Harness::new(fake(Err(ResolveError::AllFailed)), b.build().unwrap());
+    let (_, answer) = h.handle(&QueryBuilder::new("host.test", 1).build()).await;
+    assert_eq!(answer.answers.len(), 1);
+    assert_eq!(h.calls(), 0);
+    assert_eq!(h.statuses(), [Status::Local]);
+    let owner = Name::from_ascii("alias.test").unwrap();
+    let mut response = Message::response(1, OpCode::Query);
+    response.add_query(Query::query(owner.clone(), RecordType::A));
+    response.add_answer(Record::from_rdata(
+        owner,
+        60,
+        RData::CNAME(hickory_proto::rr::rdata::CNAME(
+            Name::from_ascii("tracker.test").unwrap(),
+        )),
+    ));
+    let h = Harness::new(
+        fake(Ok(response.to_vec().unwrap())),
+        PolicyBuilder::new().build().unwrap(),
+    )
+    .cached();
+    let query = QueryBuilder::new("alias.test", 1).build();
+    h.handle(&query).await;
+    let mut b = PolicyBuilder::new();
+    b.deny_exact("tracker.test").unwrap();
+    h.policy.store(Arc::new(b.build().unwrap()));
+    let (_, answer) = h.handle(&query).await;
+    assert_eq!(answer.answers.len(), 1);
+    assert_eq!(h.calls(), 1);
+    assert!(matches!(
+        h.statuses().last(),
+        Some(Status::Cname(BlockReason::ExactDeny))
+    ));
+    let mut b = PolicyBuilder::new();
+    b.allow_exact("alias.test").unwrap();
+    b.deny_exact("tracker.test").unwrap();
+    h.policy.store(Arc::new(b.build().unwrap()));
+    h.handle(&query).await;
+    assert!(matches!(
+        h.statuses().last(),
+        Some(Status::Cached(ForwardReason::ExactAllow))
+    ));
+}
+
 // ---- The M1 behavior table (SPEC-pipeline §3 rows 1, 2, 4–6) ----
 
 #[tokio::test(flavor = "local")]

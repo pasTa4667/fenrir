@@ -2031,13 +2031,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing chain API; GREEN reachability/unrelated-record and loop regression with independent compressed hickory encoding. Fixed stack metadata decodes raw cached bytes without heap allocations; no extra per-entry memory. Full gate passes.
 
-### - [ ] M4.20 Pipeline local answers and CNAME inspection
+### - [x] M4.20 Pipeline local answers and CNAME inspection
 
 **Description:** Pipeline local answers and CNAME inspection, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Synthesize local replies; inspect relevant forwarded/cached chains with current client rules/allow overrides.
-- [ ] Test blocked EDE/status, cross-client cache safety and zero allocations with real event intake.
+- [x] Synthesize local replies; inspect relevant forwarded/cached chains with current client rules/allow overrides.
+- [x] Test blocked EDE/status, cross-client cache safety and zero allocations with real event intake.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -2045,9 +2045,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint Q: Local/routed/CNAME answers
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED missing Local/Cname status; GREEN local path makes no resolver call, policy swap blocks cached relevant chain, exact-allow bypass and raw-cache preservation. Existing zero-allocation tests and full gate pass.
+
+### - [x] Checkpoint Q: Local/routed/CNAME answers
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.21 Rate-limit contract
 

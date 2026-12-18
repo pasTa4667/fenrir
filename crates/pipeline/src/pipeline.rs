@@ -11,7 +11,7 @@ use fenrir_dns_wire::{
     BlockedReply, QueryView, Rcode, patch_id, restore_question_case, set_opt_payload, strip_opt,
     write_blocked, write_error_response,
 };
-use fenrir_policy::{Decision, PolicySnapshot};
+use fenrir_policy::{Decision, ForwardReason, PolicySnapshot};
 use fenrir_upstream::{Resolve, RouteId};
 use tracing::{debug, trace};
 
@@ -27,6 +27,7 @@ const QTYPE_AXFR: u16 = 252;
 #[derive(Debug)]
 pub struct Pipeline<R, S = NoopSink> {
     resolver: R,
+    hostname: Option<fenrir_dns_wire::NameBuf>,
     policy: Arc<ArcSwap<PolicySnapshot>>,
     sink: S,
     /// The UDP payload size our OPTs advertise (`server.max_udp_payload`).
@@ -46,6 +47,7 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
     ) -> Self {
         Self {
             resolver,
+            hostname: None,
             policy,
             sink,
             payload_size,
@@ -54,6 +56,12 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
                 ..CacheOptions::default()
             })),
         }
+    }
+
+    /// Set the configured local hostname (pi.hole is always a built-in local name).
+    pub fn with_hostname(mut self, name: fenrir_dns_wire::NameBuf) -> Self {
+        self.hostname = Some(name);
+        self
     }
 
     /// Answers forwarded queries from `cache` when it can. Without it, every forwarded
@@ -103,11 +111,51 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
                     trace!(qname = q.qname().as_str(), ?reason, "blocked");
                     return (Outcome::Reply, Status::Blocked(reason), None);
                 }
-                Decision::Forward(reason) => (reason, RouteId(policy.route(q.qname()))),
+                Decision::Forward(reason) => {
+                    if let Some(records) = policy.local(q.qname(), q.qtype()) {
+                        if !fenrir_dns_wire::write_local(q, records, self.payload_size, out) {
+                            return (error_reply(q, Rcode::ServFail, out), Status::ServFail, None);
+                        }
+                        return (Outcome::Reply, Status::Local, None);
+                    }
+                    if q.qname().as_str() == "pi.hole" || self.hostname.as_ref() == Some(q.qname())
+                    {
+                        let answer = match (q.qtype(), req.local) {
+                            (1 | 255, std::net::IpAddr::V4(v4)) => {
+                                fenrir_dns_wire::BlockedAnswer::Address {
+                                    v4: Some(v4),
+                                    v6: None,
+                                }
+                            }
+                            (28 | 255, std::net::IpAddr::V6(v6)) => {
+                                fenrir_dns_wire::BlockedAnswer::Address {
+                                    v4: None,
+                                    v6: Some(v6),
+                                }
+                            }
+                            _ => fenrir_dns_wire::BlockedAnswer::NoData,
+                        };
+                        write_blocked(
+                            q,
+                            &BlockedReply {
+                                answer,
+                                ttl: 60,
+                                payload_size: self.payload_size,
+                                ede: None,
+                            },
+                            out,
+                        );
+                        return (Outcome::Reply, Status::Local, None);
+                    }
+                    (reason, RouteId(policy.route(q.qname())))
+                }
             }
         };
         let key = q.key();
         if route == RouteId::DEFAULT && self.cache.borrow_mut().get(&key, now(), out) {
+            if let Some(status) = self.inspect(req, out, forward) {
+                return (Outcome::Reply, status, None);
+            }
             if self.adjust(q, out) {
                 trace!(qname = q.qname().as_str(), "cached");
                 return (Outcome::Reply, Status::Cached(forward), None);
@@ -115,11 +163,19 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
             return (error_reply(q, Rcode::ServFail, out), Status::ServFail, None);
         }
         let resolved = self.resolver.resolve(&key, route, out).await;
+        if resolved.is_ok() && fenrir_dns_wire::cname_chain(out, q.qname()).is_err() {
+            return (error_reply(q, Rcode::ServFail, out), Status::ServFail, None);
+        }
         if resolved.is_ok() && route == RouteId::DEFAULT {
             // The raw reply, OPT and all: each later client gets its own fix-up (§4).
             if let Err(skip) = self.cache.borrow_mut().insert(&key, out, now()) {
                 trace!(qname = q.qname().as_str(), %skip, "not cached");
             }
+        }
+        if resolved.is_ok()
+            && let Some(status) = self.inspect(req, out, forward)
+        {
+            return (Outcome::Reply, status, None);
         }
         match resolved {
             Ok(meta) if self.adjust(q, out) => {
@@ -146,6 +202,44 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
                 (error_reply(q, Rcode::ServFail, out), Status::ServFail, None)
             }
         }
+    }
+
+    fn inspect(
+        &self,
+        req: &Request<'_>,
+        out: &mut Vec<u8>,
+        reason: ForwardReason,
+    ) -> Option<Status> {
+        let chain = match fenrir_dns_wire::cname_chain(out, req.query.qname()) {
+            Ok(chain) => chain,
+            Err(_) => {
+                error_reply(&req.query, Rcode::ServFail, out);
+                return Some(Status::ServFail);
+            }
+        };
+        if !matches!(reason, ForwardReason::NotListed) {
+            return None;
+        }
+        let policy = self.policy.load();
+        for target in chain.iter() {
+            if let Decision::Block(reason) =
+                policy.decide(req.client.ip(), target, req.query.qtype())
+            {
+                let settings = policy.reply();
+                write_blocked(
+                    &req.query,
+                    &BlockedReply {
+                        answer: policy.blocked_answer(reason, req.query.qtype(), req.local),
+                        ttl: settings.ttl,
+                        payload_size: self.payload_size,
+                        ede: settings.ede_for(reason),
+                    },
+                    out,
+                );
+                return Some(Status::Cname(reason));
+            }
+        }
+        None
     }
 
     /// Makes the upstream reply this client's: its ID, its question case, and an OPT only if

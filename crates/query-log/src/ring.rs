@@ -90,6 +90,8 @@ impl QueryEventSink for Sink {
         )
         .unwrap_or(i64::MAX);
         let status = match q.status {
+            Status::Local => 6,
+            Status::Cname(_) => 7,
             Status::Forwarded(_) => 0,
             Status::Cached(_) => 1,
             Status::Blocked(BlockReason::Gravity) => 2,

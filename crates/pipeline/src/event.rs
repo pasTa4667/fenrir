@@ -31,6 +31,10 @@ pub struct QueryEvent<'a> {
 /// What the pipeline did with a query (SPEC-pipeline §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
+    /// A configured local record or built-in hostname answered.
+    Local,
+    /// A reachable CNAME target was blocked by the current client's rules.
+    Cname(BlockReason),
     /// Policy said forward, and the resolver answered.
     Forwarded(ForwardReason),
     /// Policy said forward, and the cache answered (SPEC-pipeline §3a).
