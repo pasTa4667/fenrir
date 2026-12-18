@@ -3,8 +3,8 @@
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
 > **M3 closed for software work; physical-Pi validation explicitly deferred by Felix.**
 > Checkpoints K–L approved; existing commits pushed through `d0e533b` before M4 planning.
-> **M4 plan approved by Felix: M4.1–M4.6 done; blocked at M4.7** on rustls ring
-> deprecation versus the no-warning gate (decision #87). Decisions #78 onward.
+> **M4 plan approved by Felix: M4.1–M4.7 done.** The TLS blocker (#87) is resolved
+> by the explicitly approved AWS-LC hybrid/classical provider change (#88–#89). Next: M4.8.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
@@ -233,7 +233,7 @@ run + `bench/results/<date>-M3.md`.
 is retained as the milestone scope; the module contracts settle Gate G4 before their code.
 **Gate G4:** A5 (groups for manual allow/deny), A6 (size limit on the query-log name table)
 and A8 (local CNAME records) resolved (A7 was settled by D1: REFUSED); D1 findings in SPEC-policy;
-ADR-006 (rustls + ring) written; SQLite schema reviewed **before** its first migration is
+ADR-006 (rustls + AWS-LC, hybrid PQ and classical TLS) written; SQLite schema reviewed **before** its first migration is
 committed.
 
 Outline (about 18 tasks):
@@ -488,7 +488,8 @@ authorizes the initial push, not automatic future checkpoint pushes.
   query-log dependency cycle; preserve fixed-size non-blocking intake and allocation tests.
 - **Rate limit:** implement the existing SPEC defaults, not new security defaults: shared
   UDP/TCP client state, 1000/60 s, REFUSED, full under-limit-interval recovery, no query log.
-- **TLS:** ADR-006 selects rustls with ring; use only SPEC-listed dependencies/features.
+- **TLS:** ADR-006 now selects rustls with AWS-LC, hybrid PQ **and** conventional TLS,
+  under Felix's explicit provider-change approval; use only SPEC-listed dependencies/features.
   Default tests stay hermetic; real adlist/network demos are explicitly opt-in.
 
 ### 12.3 Ordered task list
@@ -501,7 +502,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.4 Store history batches and retention
 - [x] M4.5 Gravity contract
 - [x] M4.6 Gravity parsers
-- [ ] M4.7 Conditional adlist downloads
+- [x] M4.7 Conditional adlist downloads
 - [ ] M4.8 Compile and publish gravity candidates
 - [ ] M4.9 Query-log contract
 - [ ] M4.10 Bounded intake, ring and interning

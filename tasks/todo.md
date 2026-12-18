@@ -1697,9 +1697,9 @@ This remains outstanding validation, outside the autonomous M4 scope.
 
 # M4 Pi-hole core
 
-**Status:** detailed plan approved by Felix (“approve”); M4.1–M4.6 complete.
-**Blocked at M4.7:** rustls 0.23.49 deprecates the approved ring factory; `-D warnings`
-fails. No dependency downgrade or lint exception applied. See ADR-006 and decision #87.
+**Status:** detailed plan approved by Felix (“approve”); M4.1–M4.7 complete.
+The M4.7 TLS blocker is resolved by Felix's explicitly approved AWS-LC provider change,
+with hybrid PQ and conventional TLS both tested. No downgrade or lint exception (#88–#89).
 Scope stops at M4. M5 and physical-Pi validation are excluded.
 Each code task follows RED → GREEN → full workspace tests → fmt → clippy → workspace
 build → diff review → explicit-file commit (including task status). The full commands
@@ -1807,18 +1807,19 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Implementation evidence:** RED missing parse/normalize; GREEN hosts, multiple aliases, IDNA, exact/suffix semantics, deduplication, source-kind mismatch, malformed names, HTML and line-limit tests. Full gate passes.
 
-### - [ ] M4.7 Conditional adlist downloads
+### - [x] M4.7 Conditional adlist downloads
 
-**Blocked draft:** conditional HTTP and cache-envelope tests pass, but clippy rejects
-rustls 0.23.49's deprecated ring factory. The uncommitted implementation/lockfile are
-preserved. Requires explicit approval for a narrow deprecation exception or provider
-change; do not mark complete or continue dependent tasks before the full gate passes.
+**Implementation evidence:** conditional HTTP/cache tests and authenticated hybrid TLS 1.3,
+classical TLS 1.3 and TLS 1.2 handshakes pass, including negative certificate/hostname/group
+and incompatible-provider cases. Full macOS gate passes. Actual gravity test executables
+cross-compiled to static aarch64-musl and all 8 HTTP/TLS/provider tests passed in network-isolated
+Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Description:** Conditional adlist downloads, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Use rustls/ring with ETag/If-Modified-Since; 304 reuses a valid local copy.
-- [ ] Loopback tests cover 200/304/status/partial/oversize failures and bounded requests preserving last-good data.
+- [x] Use rustls/AWS-LC (hybrid PQ and conventional TLS) with ETag/If-Modified-Since; 304 reuses a valid local copy.
+- [x] Loopback tests cover 200/304/status/partial/oversize failures and bounded requests preserving last-good data.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
