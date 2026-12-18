@@ -1,0 +1,17 @@
+# Benchmark config for the Pi Zero 2 W (M3.9, SPEC §2, §12.2). Deployed by bench/pi-deploy.sh
+# to ~/fenrir/ on the Pi. Port 1053, so it needs no privileges and doesn't disturb the Pi's own
+# DNS; the systemd unit and port 53 come with M5.
+#   bench/dnsperf.sh <pi-ip> 1053 bench/queries/cached.txt
+
+[server]
+listen = ["0.0.0.0:1053", "[::]:1053"]
+
+[storage]
+data_dir = "data"
+
+[[blocking.adlists]]
+path = "lists/dev-block.txt"
+kind = "block"
+
+[log]
+level = "info"

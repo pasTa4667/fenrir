@@ -1,0 +1,15 @@
+# The Pi benchmark config with the synthetic 1M-domain gravity (SPEC §12.2: "gravity with 1M
+# domains"). bench/pi-deploy.sh generates lists/synthetic-1m.txt (the M2 generator).
+
+[server]
+listen = ["0.0.0.0:1053", "[::]:1053"]
+
+[storage]
+data_dir = "data-1m"
+
+[[blocking.adlists]]
+path = "lists/synthetic-1m.txt"
+kind = "block"
+
+[log]
+level = "info"

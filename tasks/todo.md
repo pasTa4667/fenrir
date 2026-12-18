@@ -1473,7 +1473,7 @@ completes the M2 demo.
       (`doubleclick.net` from `deploy/lists/dev-block.txt`, run 2026-12-17)
 - [x] Gate passes (246 tests). Linux checked in Docker for blocklist, dns-server and the
       musl build; hosted CI needs the push
-- [x] Felix has approved → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701); then Gate G3
+- [x] Felix has approved → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701), CI run 50251808842 green on Linux and macOS; then Gate G3
 
 ---
 
@@ -1671,19 +1671,21 @@ and criterion numbers for a cache hit.
 to the Pi Zero 2 W and record the first numbers against SPEC §12.2.
 
 **Acceptance criteria:**
-- [ ] `cargo zigbuild --release --target aarch64-unknown-linux-musl -p fenrir` works; size recorded
-- [ ] `bench/pi-deploy.sh` copies binary, config and lists, and starts `fenrir serve`
+- [x] `cargo zigbuild --release --target aarch64-unknown-linux-musl -p fenrir` works; size recorded (2,600,592 B)
+- [x] `bench/pi-deploy.sh` copies binary, config and lists, and starts `fenrir serve` (written, syntax-checked; never run against a Pi)
 - [ ] **On the Pi** (needs access + approval): idle RSS, RSS with a 1M gravity, startup time,
       dnsperf cache-hit and blocked loads (link recorded), idle CPU → `bench/results/<date>-M3.md`
-- [ ] Fuzz targets 10 min each (SPEC §9)
+- [x] Fuzz targets 10 min each (SPEC §9): 239 M and 135 M runs, clean
 
-**Dependencies:** M3.8, Pi access. **Files:** `bench/pi-deploy.sh`, `bench/results/*`
+**Status:** blocked on the Pi (decision-log #62). Done so far: the musl binary (smoke-tested in Docker `alpine`, arm64: cache hit, block, TCP, 2.9 MB RSS), `deploy/fenrir.pi.toml` + `fenrir.pi-1m.toml`, `bench/pi-deploy.sh` (deploy/start/stats/stop, port 1053, no root), the runbook in `bench/results/2026-12-18-M3.md`, both fuzz targets 10 min, the full gate on Linux (Docker).
+
+**Dependencies:** M3.8, Pi access. **Files:** `bench/pi-deploy.sh`, `deploy/fenrir.pi*.toml`, `bench/results/*`
 
 **Estimated scope:** S
 
 ### - [ ] Checkpoint L: M3 done
-- [ ] Cache hits are allocation-free; first Pi numbers recorded
-- [ ] Gate passes, fuzzing clean → Felix reviews → push
+- [ ] Cache hits are allocation-free ✅ (M3.6); **first Pi numbers recorded: pending the Pi**
+- [ ] Gate passes ✅ (macOS 286 tests, Linux 287), fuzzing clean ✅ → Felix reviews → push
 
 # M4 Pi-hole core (outline: detailed at Gate G4)
 

@@ -1,6 +1,8 @@
 # Implementation Plan: Fenrir
 
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
+> **M3: Phase K done, M3.7–M3.8 done, M3.9 waits for the Pi** (autonomous run 2026-12-18,
+> not pushed; decisions #59–#77 in the log).
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
@@ -417,7 +419,7 @@ blocked and cache-hit paths make zero allocations → push.
 **Phase L: Numbers**
 - [x] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
 - [x] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
-- [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi
+- [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi (everything but the Pi run is done)
 
 **Checkpoint L (M3 done):** cache hits are allocation-free; first Pi numbers recorded → push.
 
