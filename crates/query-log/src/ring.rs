@@ -59,6 +59,12 @@ struct Intake {
 #[derive(Clone)]
 pub struct Sink(Rc<Intake>);
 impl Sink {
+    pub(crate) async fn notified(&self) {
+        self.0.notify.notified().await;
+    }
+    pub(crate) fn is_closed(&self) -> bool {
+        self.0.closed.get()
+    }
     /// Queue-full or closed intake drops.
     pub fn dropped(&self) -> u64 {
         self.0.dropped.get()
@@ -127,13 +133,13 @@ struct Event {
 }
 /// Bounded recent history and pending batch owner. Use on the same thread as its sink.
 pub struct Log {
-    intake: Sink,
+    pub(crate) intake: Sink,
     limits: Limits,
     ring: VecDeque<Event>,
     pending: Vec<Event>,
     names: Table<Arc<str>>,
     clients: Table<IpAddr>,
-    stats: crate::Stats,
+    pub(crate) stats: crate::Stats,
     /// Intern-table saturation drops (distinct from intake drops).
     pub intern_dropped: u64,
     /// Full pending-buffer drops (ring/counters still retain the event).

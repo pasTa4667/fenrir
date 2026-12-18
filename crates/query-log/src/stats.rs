@@ -42,6 +42,8 @@ impl<T: Eq + Clone> HeavyHitters<T> {
 pub struct Stats {
     /// All consumed queries (not full-intake drops).
     pub total: u64,
+    /// Unsuccessful batch writes (periodic failures keep one bounded retry copy).
+    pub write_failures: u64,
     /// Stable status-code totals (SPEC-query-log).
     pub statuses: [u64; 11],
     /// Approximate top domains, bounded to 128 retained names.
@@ -53,6 +55,7 @@ impl Default for Stats {
     fn default() -> Self {
         Self {
             total: 0,
+            write_failures: 0,
             statuses: [0; 11],
             domains: HeavyHitters {
                 entries: Vec::with_capacity(128),

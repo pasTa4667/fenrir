@@ -1895,13 +1895,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing HeavyHitters; GREEN fixed-cap Space-Saving estimates/error, heavy-name ranking and counters independent of ring eviction/intern drops; full gate passes.
 
-### - [ ] M4.12 Batched query persistence and drain
+### - [x] M4.12 Batched query persistence and drain
 
 **Description:** Batched query persistence and drain, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Flush through store batches every configured interval (default 60 seconds); default retention 30 days.
-- [ ] Backpressure/failure stays bounded and observable; final drain persists history proven across restart.
+- [x] Flush through store batches every configured interval (default 60 seconds); default retention 30 days.
+- [x] Backpressure/failure stays bounded and observable; final drain persists history proven across restart.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -1909,9 +1909,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint O: Query log
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED missing collector run; GREEN final drain durability and closed-writer error tests, plus store strict retention/rollback tests. Bounded one-batch retry and long-sleep/Notify lifecycle; full gate passes.
+
+### - [x] Checkpoint O: Query log
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.13 Policy groups, local records and routes contract
 

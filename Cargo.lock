@@ -612,6 +612,7 @@ dependencies = [
  "fenrir-testkit",
  "thiserror",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

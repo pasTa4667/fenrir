@@ -507,7 +507,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.9 Query-log contract
 - [x] M4.10 Bounded intake, ring and interning
 - [x] M4.11 Counters and top-N sketch
-- [ ] M4.12 Batched query persistence and drain
+- [x] M4.12 Batched query persistence and drain
 - [ ] M4.13 Policy groups, local records and routes contract
 - [ ] M4.14 Client groups and adlist masks
 - [ ] M4.15 Group-scoped manual rules
