@@ -1735,19 +1735,21 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Implementation evidence:** RED unresolved Database/Error; GREEN 3 schema tests (fresh/reopen/WAL/read-only/constraints/future/unversioned/incomplete/corrupt/I/O). Full workspace tests, fmt, clippy and build pass.
 
-### - [ ] M4.3 Store writer and managed entities
+### - [x] M4.3 Store writer and managed entities
 
 **Description:** Store writer and managed entities, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Bounded typed commands round-trip adlists/groups/clients/manual rules/records/routes through one writer.
-- [ ] Transactional writes, off-runtime read-only snapshot loading and joined shutdown report failures explicitly.
+- [x] Bounded typed commands round-trip adlists/groups/clients/manual rules/records/routes through one writer.
+- [x] Transactional writes, off-runtime read-only snapshot loading and joined shutdown report failures explicitly.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.2. **Files likely touched:** crates/store/src/{writer.rs,entities.rs,lib.rs}; crates/store/tests/entities.rs.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Implementation evidence:** Split into typed snapshot commit plus writer commit. RED missing Managed/replace/load/Writer APIs; GREEN schema/entity/writer tests prove seed idempotence, rollback, read-only snapshot, queue-cap validation and startup errors. Full gate passes.
 
 ### - [ ] M4.4 Store history batches and retention
 
