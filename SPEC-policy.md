@@ -252,3 +252,37 @@ pub enum PolicyError {
    snapshot build (§6).
 5. Reply selection is `blocked_answer(reason, qtype, local)`, separate from `decide`
    (§2), and returns the dns-wire `BlockedAnswer` type.
+
+## 10. M4 groups, local records, routes and CNAME inspection
+
+A5: 63 group bits (0–62); unknown clients use default bit 0. Socket source IP only, no
+trusted ECS. Exact host matches override longest-prefix networks; reject duplicate
+canonical networks. Disabled groups clear their bits. Adlist and exact/regex manual rules
+apply iff membership intersects client groups. Existing unscoped APIs/config seed group 0.
+Keep the existing decision order, including special-domain checks for all clients.
+
+Local records are a separate lookup after blocking checks (also when blocking is off).
+Support A/AAAA/PTR and local CNAME chains up to 16 links, rejecting cycles, duplicate
+conflicting owner/type data and CNAME/address coexistence. CNAME targets must be locally
+defined (Pi-hole's local-target model); unknown target is a configuration error. Build
+answers off-runtime for allocation-free lookup/writing; known owner/unsupported QTYPE
+returns NODATA. Configured records take precedence over pi.hole/configured hostname,
+whose built-in A/AAAA answers use the request arrival address, TTL 60. No upstream lookup
+for local answers; AAAA via IPv4 without a configured v6 returns NODATA.
+
+Conditional routes use longest domain-suffix match at label boundaries, including reverse
+DNS suffixes; numeric upstream groups have stable IDs 1–255, default 0. Preserve RouteId
+through resolver dispatch and include it in in-flight identity. **M4 deliberately bypasses
+the response cache on non-default routes**: no cross-route stale/cached answer or per-route
+budget multiplication; default-route cache semantics stay unchanged. Routing changes must
+also invalidate default-cache reuse when the selected route is not default.
+
+CNAME inspection follows only the answer-section chain reachable from the original qname,
+up to 16 links; unrelated answer/additional names do not decide. Reject malformed, cyclic,
+conflicting or excessive relevant chains with SERVFAIL. Inspect current client policy on
+both fresh and cached responses. Original exact/regex allow or antigravity bypasses chain
+blocking, as does disabled blocking; apply target allow/deny precedence otherwise.
+Never replace the shared raw cached answer with a client-specific synthesized block.
+Walk raw cached wire bytes into fixed-size metadata rather than allocating names on hits;
+this avoids duplicating up to 16 inline names per cached entry. Mark chain-blocked query
+events separately and synthesize the original question's normal blocked answer/EDE.

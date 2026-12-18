@@ -1915,19 +1915,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.13 Policy groups, local records and routes contract
+### - [x] M4.13 Policy groups, local records and routes contract
 
 **Description:** Policy groups, local records and routes contract, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Specify A5 group-scoped manual rules, A8 local CNAME, source-IP client identity and default/network precedence.
-- [ ] Specify local A/AAAA/PTR/CNAME precedence and bounds, pi.hole/hostname, routes and cache/coalescing isolation.
+- [x] Specify A5 group-scoped manual rules, A8 local CNAME, source-IP client identity and default/network precedence.
+- [x] Specify local A/AAAA/PTR/CNAME precedence and bounds, pi.hole/hostname, routes and cache/coalescing isolation.
 
 **Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
 
 **Dependencies:** M4.1. **Files likely touched:** SPEC-policy.md; SPEC-pipeline.md; SPEC-cache.md; SPEC-daemon.md; ARCHITECTURE.md.
 
 **Estimated scope:** S (docs only).
+
+**Evidence:** M4 policy contract records source-IP identity/longest prefix, default/manual groups, bounded local answers, route isolation and cached CNAME semantics before code.
 
 ### - [ ] M4.14 Client groups and adlist masks
 
