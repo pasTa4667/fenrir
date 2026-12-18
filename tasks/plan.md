@@ -3,7 +3,8 @@
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
 > **M3 closed for software work; physical-Pi validation explicitly deferred by Felix.**
 > Checkpoints K–L approved; existing commits pushed through `d0e533b` before M4 planning.
-> **M4 plan approved by Felix: executing autonomously** (§12). Decisions #78 onward.
+> **M4 plan approved by Felix: M4.1–M4.6 done; blocked at M4.7** on rustls ring
+> deprecation versus the no-warning gate (decision #87). Decisions #78 onward.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.

@@ -1697,7 +1697,9 @@ This remains outstanding validation, outside the autonomous M4 scope.
 
 # M4 Pi-hole core
 
-**Status:** detailed plan approved by Felix (“approve”); autonomous execution in progress.
+**Status:** detailed plan approved by Felix (“approve”); M4.1–M4.6 complete.
+**Blocked at M4.7:** rustls 0.23.49 deprecates the approved ring factory; `-D warnings`
+fails. No dependency downgrade or lint exception applied. See ADR-006 and decision #87.
 Scope stops at M4. M5 and physical-Pi validation are excluded.
 Each code task follows RED → GREEN → full workspace tests → fmt → clippy → workspace
 build → diff review → explicit-file commit (including task status). The full commands
@@ -1806,6 +1808,11 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 **Implementation evidence:** RED missing parse/normalize; GREEN hosts, multiple aliases, IDNA, exact/suffix semantics, deduplication, source-kind mismatch, malformed names, HTML and line-limit tests. Full gate passes.
 
 ### - [ ] M4.7 Conditional adlist downloads
+
+**Blocked draft:** conditional HTTP and cache-envelope tests pass, but clippy rejects
+rustls 0.23.49's deprecated ring factory. The uncommitted implementation/lockfile are
+preserved. Requires explicit approval for a narrow deprecation exception or provider
+change; do not mark complete or continue dependent tasks before the full gate passes.
 
 **Description:** Conditional adlist downloads, within the M4 module contracts.
 
