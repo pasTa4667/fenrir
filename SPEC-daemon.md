@@ -1,4 +1,4 @@
-# Module spec: daemon (M1 scope, M2 amendment in §10)
+# Module spec: daemon (M1 scope, M2 amendment in §10, M3 in §11)
 
 > **Approved by Felix (2026-12-17, with the M1 review).** Written during the autonomous
 > M1 run (M1.13); its decisions are listed in §9 and in `decision-log.md`.
@@ -22,6 +22,7 @@ answers queries through a small `ForwardHandler`. `pipeline` replaces the handle
 | M1.23 | The resolver is wrapped in `Coalescing` |
 | M2.13 | `ForwardHandler` is replaced by `fenrir_pipeline::Pipeline` (SPEC-pipeline) |
 | M2.14 | `[storage]` and `[blocking]` config, list files → `gravity.bin` → policy snapshot (§10) |
+| M3.5 | `[cache]` config; the pipeline gets a `Cache` (§11) |
 
 **Deferred to M5:** SIGHUP reload, graceful drain (≤ 2 s), privilege drop, systemd unit,
 the HTTP API and CLI subcommands other than `serve`.
@@ -277,3 +278,18 @@ block adlist `lists/dev-block.txt` (`deploy/lists/dev-block.txt`).
   a temporary data dir (decision-log #53).
 - 1M-domain gravity: compile 169–224 ms, startup to first answer 234 ms on the Mac; RSS
   after startup 11.6 MiB with musl (`bench/results/2026-12-17-M2.md`).
+
+## 11. M3 amendment: `[cache]` (M3.5)
+
+> Added under Felix's instruction for the autonomous M3 run (decision-log).
+
+```toml
+[cache]
+size = 4194304          # byte budget (SPEC-cache §4); 0 turns the cache off
+max_ttl = 86400         # s, cap on a positive entry's lifetime
+negative_max_ttl = 3600 # s, cap on an NXDOMAIN/NODATA entry's lifetime (RFC 2308 §5)
+```
+
+Every value is valid (0 disables, or makes every entry of that kind uncacheable), so there is
+no extra validation. `Daemon::bind` builds `Cache::new` from it and passes it to
+`Pipeline::with_cache`. The startup log line `forwarding` gains `cache_bytes`.

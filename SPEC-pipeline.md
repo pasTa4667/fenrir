@@ -87,6 +87,33 @@ here. Rows 1–2 run before policy: an unsupported query is refused whatever its
 Error replies use `write_error_response`; if that fails (only BADVERS can) the query is
 dropped. The route is `RouteId::DEFAULT` until M4.
 
+## 3a. Cache path (M3.5, SPEC-cache)
+
+Row 6 of §3 becomes three rows. Rows 1–5 are unchanged; blocked queries (row 3) never touch
+the cache, so policy is always applied first and a snapshot that newly blocks a cached name
+blocks it on the next query.
+
+| # | Condition | Reply | Status |
+|---|---|---|---|
+| 6a | `Forward(reason)`, `cache.get(key)` hits | the stored reply, aged, then adjusted (§4) | `Cached(reason)` |
+| 6b | `Forward(reason)`, miss, `resolve` succeeds | `cache.insert(key, reply)` (the raw reply, before §4), then adjusted | `Forwarded(reason)` |
+| 6c | a hit can't be adjusted | SERVFAIL (as row 5) | `ServFail` |
+
+```rust
+impl<R, S> Pipeline<R, S> {
+    /// Uses `cache` for forwarded queries. Without it, every forwarded query is resolved.
+    pub fn with_cache(self, cache: Cache) -> Self;
+}
+pub enum Status { …, Cached(ForwardReason) }   // answered from the cache
+```
+
+- The cache is a `RefCell<Cache>` in the pipeline (ADR-001); each borrow ends before the
+  next `.await`. `now` is `tokio::time::Instant::now().into_std()`, so a paused test clock
+  ages entries; this adds `tokio` (workspace features) as a pipeline dependency.
+- The raw reply is stored, OPT and all, so a later client with or without EDNS gets its own
+  OPT treatment from §4. `insert`'s `Skip` is logged at `trace!`.
+- A cached event's `upstream` is `None`.
+
 ## 4. EDNS fix-up of forwarded replies (from SPEC-daemon §6)
 
 The resolver always asks with an OPT, so its reply usually has one:

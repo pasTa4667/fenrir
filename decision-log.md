@@ -82,3 +82,20 @@ the same day (daaf701).
 | 56 | M2.15 | **RSS with a 1M gravity depends on the allocator:** 78 MiB on macOS (malloc caches freed large blocks), 33 MiB on Linux glibc, **11.6 MiB on musl** (the Pi target), all measured. The compile temporaries (31 MB list text, 16 MB pairs, 10 MB image) cause it. Not optimized now (measure first, SPEC §7.1.1): musl meets SPEC §12.2's < 30 MB. If the Pi run in M3 or glibc users need it, stream the list file instead of reading it whole. | bench/results/2026-12-17-M2.md |
 | 57 | M2.15 | The `dns_query_parse` fuzz target now also runs `write_blocked` (all answer kinds) and the `NameBuf::from_text` round trip, and ran 10 minutes. `dns_response_walk` didn't change in M2 and wasn't rerun. Fuzzing isn't listed in M2's plan, but SPEC §9 asks for it before a milestone closes. | fuzz/fuzz_targets/dns_query_parse.rs |
 | 58 | M2.15 | Release binary grew from 1.35 MiB to 2.31 MiB (regex is most of it); still far under SPEC §12.2's 15 MB. Linux musl build checked in Docker (it compiles and runs). | bench/results/2026-12-17-M2.md |
+
+# Decision log: autonomous M3 run
+
+Decisions taken without asking during the autonomous M3 run (`/build auto`, 2026-12-18).
+Felix asked for M3 to be implemented in one run, with every decision taken by the agent and
+logged here instead of stopping. Same rules as the M1/M2 runs: one commit per task once its
+gate passes.
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 59 | all | Felix's instruction is taken as approval of the M3 plan (plan §11) and of the M3 specs written on the way. **No pushes at checkpoints K and L** (as #2/#35): pushing can't be undone, and the review hasn't happened. Felix's "push the latest changes" was done once, before M3 started (M2 + the checkpoint marks). | tasks/plan.md §11 |
+| 60 | M3.1 | **CNAME targets are not extracted in M3** (the plan outline put them in the walker). Nothing reads them before M4's CNAME inspection, which adds them to the walker visitor and the entry. | ADR-003, SPEC-cache |
+| 61 | M3.1 | **SPEC-cache and ADR-003 written and used without a separate review.** Please review SPEC-cache §8: whole-message entries with lifetime = smallest TTL; byte budget counting the key and bookkeeping, per-entry cap `capacity / 8`; hits report `min(orig, lifetime) − age` (so `max_ttl` caps client TTLs, like dnsmasq); negative caching only with an SOA; **SERVFAIL never cached**; defaults 4 MiB / 1 day / 1 hour; no serve-stale or prefetch. | SPEC-cache.md, docs/adr/003-cache-wire-bytes.md |
+| 62 | M3.1 | **Pi not reachable** (no host in `~/.ssh/config`, no `raspberrypi.local`/`fenrir.local`/`pi.local` answer) and running commands on it needs approval (SPEC §11). Everything else in M3 is built first; M3.9's Pi run stops for Felix. | plan §11.1 |
+| 63 | Gate G3 | Installed `zig` (Homebrew), `cargo-zigbuild` (cargo install) and the `aarch64-unknown-linux-musl` target: plan §8's M3 prerequisites. | your Mac |
+| 64 | M3.1 | `fenrir-pipeline` depends on `tokio` (workspace features, nothing new) to read the clock as `tokio::time::Instant::now().into_std()`, so paused-clock tests can age cache entries. The cache crate itself takes `now: std::time::Instant` and has no tokio dependency. | SPEC-pipeline §3a |
+| 65 | M3.1 | New dns-wire API `walk_reply` + `ReplyInfo` and a new `ParseError::MalformedSoa` variant (SOA RDATA whose names don't leave exactly 20 bytes). The cache needs MINIMUM; the walker shares the record walker through a visitor. | SPEC-dns-wire §5c |

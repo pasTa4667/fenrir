@@ -280,6 +280,37 @@ A separate error type, because text has failure modes the wire can't (an empty l
 name ≤ 253 bytes (RFC 1035 §2.3.4); bytes outside `0x21..=0x7e`, and `\`, are rejected.
 No IDNA: list files hold punycode already (IDNA is gravity's job, M4).
 
+## 5c. Reply walker for the cache (M3.2)
+
+> Added for M3 under Felix's instruction for the autonomous run (decision-log); the cache
+> (SPEC-cache §3, ADR-003) is its only user.
+
+```rust
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyInfo {
+    pub header: Header,
+    pub edns: Option<Edns>,       // the reply's OPT, if any (extended RCODE)
+    pub min_ttl: Option<u32>,     // smallest TTL of any record except OPT; None if there are none
+    pub soa_minimum: Option<u32>, // MINIMUM of the first SOA in the authority section
+}
+/// Walks a whole reply (header, ≤ 1 question, every record) and appends to `ttl_offsets`
+/// (cleared first) the offset of each record's TTL field, except OPT's.
+pub fn walk_reply(reply: &[u8], ttl_offsets: &mut Vec<u16>) -> Result<ReplyInfo, ParseError>;
+```
+
+- Same validation as `strip_opt` (§5): header, QDCOUNT 0 or 1 (the question uncompressed,
+  zero-pointer rule), every record envelope, the OPT rules, no trailing data. It shares the
+  record walker of §4 (one parser), which reports each record to a visitor.
+- It doesn't require QR=1 or look at the RCODE: what is cacheable is the cache's rule.
+- A TTL with the top bit set counts as 0 in `min_ttl` (RFC 2181 §8). Offsets fit `u16`
+  because a message is ≤ 65,535 bytes.
+- **SOA MINIMUM** (RFC 1035 §3.3.13, RFC 2308 §4): only for TYPE 6 in the authority
+  section. Its RDATA is MNAME, RNAME (both may be compressed), then five 32-bit fields;
+  MINIMUM is the fifth. Both names are skipped with the bounded walker and must end inside
+  the RDATA, and exactly 20 bytes must remain, else `ParseError::MalformedSoa`, a new
+  variant. MINIMUM is a plain 32-bit value; the top-bit rule applies to it too.
+- `ttl_offsets` grows on the caller's allocation (insert path only).
+
 ## 6. Verification and review gate
 
 - Unit tests for **every** declared error variant and each false-return path; exact flag,

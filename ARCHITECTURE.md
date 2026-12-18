@@ -325,7 +325,7 @@ offset         size      field
 
 ---
 
-## 6. Response cache (proposed ADR-003)
+## 6. Response cache ([ADR-003](docs/adr/003-cache-wire-bytes.md), exact rules in [SPEC-cache](SPEC-cache.md))
 
 ```
 Key = QueryKey from dns-wire (ADR-008): (qname, qtype, qclass, DO bit, CD bit)
@@ -334,13 +334,13 @@ Key = QueryKey from dns-wire (ADR-008): (qname, qtype, qclass, DO bit, CD bit)
 Entry (one contiguous allocation per entry, made on insert, never on hit)
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ inserted_at: Instant │ min_ttl │ n_ttl │ ttl_offsets[n_ttl]: u16          │
-│ n_cname │ cname_targets (normalized names, for CNAME inspection)        │
+│ n_cname │ cname_targets (for CNAME inspection; added in M4)             │
 │ wire: [u8]   ← the upstream response, verbatim                            │
 └──────────────────────────────────────────────────────────────────────────┘
 
-Hit:  age = now - inserted_at;  if age ≥ min_ttl → miss
+Hit:  age = now - inserted_at;  if age ≥ lifetime → miss
       out.extend_from_slice(wire); out[0..2] = client_id;
-      for off in ttl_offsets: out[off..off+4] = (orig_ttl - age)
+      for off in ttl_offsets: out[off..off+4] = min(orig_ttl, lifetime) - age
 ```
 
 - Capacity is a **byte budget** (default 4 MB), not an entry count.
@@ -462,7 +462,7 @@ stateDiagram-v2
 |---|---|---|
 | 001 | [Single-thread runtime](docs/adr/001-single-thread-runtime.md): one `LocalRuntime` for all networking, `Rc<RefCell>` hot-path state, axum fits with `Send` API state | **Accepted.** M1.8 with [SPEC-dns-server](SPEC-dns-server.md) |
 | 002 | [Gravity file](docs/adr/002-gravity-file.md): hashed, sorted, memory-mapped struct-of-arrays file. Exact + ABP-suffix entries (two seeds), allow lists via snapshot masks (A4) | **Accepted.** M2.2 with [SPEC-blocklist](SPEC-blocklist.md) |
-| 003 | Cache stores wire bytes + TTL offsets | M3 |
+| 003 | [Cache stores wire bytes + TTL offsets](docs/adr/003-cache-wire-bytes.md): whole-message entries, lifetime = smallest TTL, byte budget | **Accepted.** M3.1 with [SPEC-cache](SPEC-cache.md) |
 | 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Accepted.** M1.3 with [SPEC-dns-wire](SPEC-dns-wire.md) |
 | 005 | [Resolver dispatch](docs/adr/005-resolver-dispatch.md): an enum in the daemon, a generic pipeline, no `dyn` | **Accepted.** M1 (trait), M8–M9 (variants) |
 | 006 | rustls with the ring provider (cross-compiles cleanly to aarch64-musl) | M4 |

@@ -404,7 +404,7 @@ Felix asked for M3 to run autonomously with every decision logged in `decision-l
 Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M2.
 
 **Phase K: Cache**
-- [ ] M3.1 `SPEC-cache.md` + ADR-003 + amendments (dns-wire walker, pipeline, daemon `[cache]`)
+- [x] M3.1 `SPEC-cache.md` + ADR-003 + amendments (dns-wire walker, pipeline, daemon `[cache]`)
 - [ ] M3.2 dns-wire: reply walker (TTL offsets, minimum TTL, SOA negative TTL)
 - [ ] M3.3 cache: `fenrir-cache`, byte-capped LRU, TTL math
 - [ ] M3.4 cache: negative caching (RFC 2308) and what is never cached

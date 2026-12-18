@@ -1482,26 +1482,28 @@ completes the M2 demo.
 > Detailed 2026-12-18 (plan §11). Autonomous run: decisions go to `decision-log.md` (#59+).
 > Demo: a repeated query is answered from the cache with zero allocations; first Pi numbers.
 
-- [ ] **Gate G3:** ADR-003 written (M3.1, logged); zig + cargo-zigbuild installed; **Pi access
+- [ ] **Gate G3:** ADR-003 written (M3.1, logged) ✅; zig + cargo-zigbuild installed ✅; **Pi access
       and approval to run commands on it: open** (blocks only M3.9)
 
 ## Phase K: Cache
 
-### - [ ] M3.1 `SPEC-cache.md` + ADR-003 + amendments
+### - [x] M3.1 `SPEC-cache.md` + ADR-003 + amendments
 
 **Description:** Specifies the `cache` crate (entry layout, TTL math, byte budget, eviction,
 what is cached), the dns-wire reply walker it needs, the pipeline's cache path and the daemon's
 `[cache]` table. ADR-003 records "store wire bytes + TTL offsets".
 
 **Acceptance criteria:**
-- [ ] ADR-003: context (hit = memcpy), decision, alternatives (decoded records, hickory
+- [x] ADR-003: context (hit = memcpy), decision, alternatives (decoded records, hickory
       `Message`, per-RRset cache), consequences (whole-message lifetime, key duplication)
-- [ ] SPEC-cache: API, entry cost formula, TTL rules (RFC 1035 §3.2.1, RFC 2181 §8, RFC 2308
+- [x] SPEC-cache: API, entry cost formula, TTL rules (RFC 1035 §3.2.1, RFC 2181 §8, RFC 2308
       §5), what is never cached, eviction, stats, tests
-- [ ] SPEC-dns-wire §5c (`walk_reply`), SPEC-pipeline §3a (cache rows), SPEC-daemon §11 (`[cache]`)
-- [ ] ARCHITECTURE §6/§10 point to ADR-003
+- [x] SPEC-dns-wire §5c (`walk_reply`), SPEC-pipeline §3a (cache rows), SPEC-daemon §11 (`[cache]`)
+- [x] ARCHITECTURE §6/§10 point to ADR-003
 
 **Verification:** Felix reviews with the decision log.
+
+**Implementation note:** `SPEC-cache.md`, `docs/adr/003-cache-wire-bytes.md`, SPEC-dns-wire §5c, SPEC-pipeline §3a, SPEC-daemon §11; ARCHITECTURE §6/§10 updated. Written and used under the autonomous-run instruction (decision-log #59–#65).
 
 **Dependencies:** Gate G3 (ADR part). **Files:** `SPEC-cache.md`, `docs/adr/003-cache-wire-bytes.md`,
 `SPEC-dns-wire.md`, `SPEC-pipeline.md`, `SPEC-daemon.md`, `ARCHITECTURE.md`
@@ -1559,7 +1561,7 @@ bytes into the caller's buffer and lowers every TTL by the entry's age.
 - [ ] NXDOMAIN / NODATA with an SOA → cached for min(SOA TTL, MINIMUM, other TTLs), capped
 - [ ] Without an SOA → not cached (RFC 2308 §5). SERVFAIL, REFUSED, other rcodes, TC=1, a
       non-zero extended rcode, a malformed reply, a QDCOUNT ≠ 1 → not cached
-- [ ] Counters for each "not cached" reason are visible in `stats()`
+- [ ] `insert` returns the `Skip` reason; `stats().skipped` counts them
 - [ ] Tests for each row
 
 **Verification:** `cargo test -p fenrir-cache`; gate passes.
@@ -1578,7 +1580,7 @@ it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and sto
       never held across `.await`
 - [ ] Blocked queries never touch the cache; policy runs before it, so a snapshot swap that
       blocks a cached name blocks it at once
-- [ ] `[cache]` config: `size` (bytes, 0 = off), `max_ttl`, `negative_max_ttl`, with validation
+- [ ] `[cache]` config: `size` (bytes, 0 = off), `max_ttl`, `negative_max_ttl` (SPEC-daemon §11)
 - [ ] Tests: second query → 0 resolver calls, ID/case/OPT per client, TTL drops with time
       (paused clock), blocked after a swap, cache off; e2e with `FakeUpstream` sees 1 query for 2
 
@@ -1611,7 +1613,7 @@ it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and sto
 ### - [ ] Checkpoint K: Cache
 - [ ] Gate passes. A repeated `dig` is answered from the cache with a lower TTL
 - [ ] Zero-allocation test passes for blocked and cache-hit paths
-- [ ] Push (Felix's instruction for this run); CI green
+- [ ] Felix has reviewed → push, CI green (not pushed in the autonomous run: decision-log #59)
 
 ## Phase L: Numbers
 
@@ -1667,7 +1669,7 @@ to the Pi Zero 2 W and record the first numbers against SPEC §12.2.
 
 ### - [ ] Checkpoint L: M3 done
 - [ ] Cache hits are allocation-free; first Pi numbers recorded
-- [ ] Gate passes, fuzzing clean → push
+- [ ] Gate passes, fuzzing clean → Felix reviews → push
 
 # M4 Pi-hole core (outline: detailed at Gate G4)
 
