@@ -6,6 +6,8 @@ use crate::CacheOptions;
 
 /// RCODE NOERROR (RFC 1035 §4.1.1).
 const NOERROR: u8 = 0;
+/// RCODE NXDOMAIN: the name doesn't exist (RFC 1035 §4.1.1, RFC 8020).
+const NXDOMAIN: u8 = 3;
 
 /// Why a reply wasn't stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -45,10 +47,16 @@ pub(crate) fn lifetime(info: &ReplyInfo, options: &CacheOptions) -> Result<u32, 
     if info.edns.is_some_and(|e| e.extended_rcode != 0) {
         return Err(Skip::Rcode);
     }
+    let min_ttl = info.min_ttl.unwrap_or(0);
     let lifetime = match h.rcode {
-        NOERROR if h.ancount > 0 => info.min_ttl.unwrap_or(0).min(options.max_ttl),
-        // Negative answers: M3.4.
-        NOERROR => return Err(Skip::NoSoa),
+        NOERROR if h.ancount > 0 => min_ttl.min(options.max_ttl),
+        // NODATA or NXDOMAIN: cached for the SOA's negative TTL, min(SOA TTL, MINIMUM), and
+        // never without an SOA (RFC 2308 §5). `min_ttl` covers the SOA's own TTL and any
+        // CNAME in front of it.
+        NOERROR | NXDOMAIN => {
+            let minimum = info.soa_minimum.ok_or(Skip::NoSoa)?;
+            min_ttl.min(minimum).min(options.negative_max_ttl)
+        }
         _ => return Err(Skip::Rcode),
     };
     if lifetime == 0 {

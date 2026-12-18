@@ -1556,19 +1556,21 @@ bytes into the caller's buffer and lowers every TTL by the entry's age.
 
 **Estimated scope:** M
 
-### - [ ] M3.4 cache: negative caching (RFC 2308) and what is never cached
+### - [x] M3.4 cache: negative caching (RFC 2308) and what is never cached
 
 **Description:** NXDOMAIN and NODATA are cached for the SOA's negative TTL, capped by
 `negative_max_ttl`. Everything that must not be reused isn't stored.
 
 **Acceptance criteria:**
-- [ ] NXDOMAIN / NODATA with an SOA → cached for min(SOA TTL, MINIMUM, other TTLs), capped
-- [ ] Without an SOA → not cached (RFC 2308 §5). SERVFAIL, REFUSED, other rcodes, TC=1, a
+- [x] NXDOMAIN / NODATA with an SOA → cached for min(SOA TTL, MINIMUM, other TTLs), capped
+- [x] Without an SOA → not cached (RFC 2308 §5). SERVFAIL, REFUSED, other rcodes, TC=1, a
       non-zero extended rcode, a malformed reply, a QDCOUNT ≠ 1 → not cached
-- [ ] `insert` returns the `Skip` reason; `stats().skipped` counts them
-- [ ] Tests for each row
+- [x] `insert` returns the `Skip` reason; `stats().skipped` counts them
+- [x] Tests for each row
 
 **Verification:** `cargo test -p fenrir-cache`; gate passes.
+
+**Implementation note:** `rules.rs` `lifetime`: NOERROR/NXDOMAIN without answers need an SOA (`soa_minimum`), lifetime `min(min_ttl, MINIMUM, negative_max_ttl)`; NXDOMAIN behind a CNAME counts the CNAME's TTL. `tests/rules.rs`: 10 tests, one per §5 row (incl. a referral, an SOA in the answer section, an extended RCODE, TC, QR=0, opcode STATUS, QDCOUNT 0, trailing data). 6 mutants each fail a test.
 
 **Dependencies:** M3.3. **Files:** `crates/cache/src/*`
 
