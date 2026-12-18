@@ -503,7 +503,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.5 Gravity contract
 - [x] M4.6 Gravity parsers
 - [x] M4.7 Conditional adlist downloads
-- [ ] M4.8 Compile and publish gravity candidates
+- [x] M4.8 Compile and publish gravity candidates
 - [ ] M4.9 Query-log contract
 - [ ] M4.10 Bounded intake, ring and interning
 - [ ] M4.11 Counters and top-N sketch

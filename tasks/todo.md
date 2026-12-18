@@ -1827,13 +1827,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] M4.8 Compile and publish gravity candidates
+### - [x] M4.8 Compile and publish gravity candidates
 
 **Description:** Compile and publish gravity candidates, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Compile enabled sources off-runtime with stable adlist IDs and allow/block membership.
-- [ ] Validate/map before atomic publication; failure preserves active snapshot and old mapped readers.
+- [x] Compile enabled sources off-runtime with stable adlist IDs and allow/block membership.
+- [x] Validate/map before atomic publication; failure preserves active snapshot and old mapped readers.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -1841,9 +1841,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint N: Gravity
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED missing compile/Candidate; GREEN stable-ID/ABP/duplicate-source/invalid-input and retained-reader tests; full gate passes.
+
+### - [x] Checkpoint N: Gravity
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.9 Query-log contract
 

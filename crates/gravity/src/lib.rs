@@ -1,5 +1,7 @@
 //! Adlist ingestion with RFC 1035 name bounds and RFC 9110 conditional requests.
 
+mod compile;
+pub use compile::{Candidate, compile};
 mod download;
 mod parse;
 pub use download::{Cached, Downloader};
@@ -41,4 +43,16 @@ pub enum Error {
     /// A process-wide TLS provider lacks the required hybrid/classical key exchanges.
     #[error("TLS provider must support X25519MLKEM768, X25519 and P-256")]
     TlsProvider,
+    /// Duplicate source ID or invalid candidate publication path.
+    #[error("invalid gravity candidate")]
+    Candidate,
+    /// The compile worker panicked or was cancelled.
+    #[error("gravity worker failed")]
+    Worker,
+    /// Entry/file compilation failed.
+    #[error(transparent)]
+    Build(#[from] fenrir_blocklist::BuildError),
+    /// Candidate mapping failed validation.
+    #[error(transparent)]
+    Open(#[from] fenrir_blocklist::OpenError),
 }
