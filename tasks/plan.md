@@ -213,7 +213,8 @@ recorded, then its tasks get the full Step-4 treatment in `todo.md`.
 
 ### M3 Fast: cache → bench harness → first Pi deploy
 **Gate G3:** ADR-003 (cache layout) reviewed; Pi reachable, and Felix has approved running
-commands on it (SPEC §11); zig/zigbuild installed.
+commands on it (SPEC §11); zig/zigbuild installed. **Detailed in §11** (autonomous run,
+2026-12-18); the Pi part of the gate is still open and only blocks M3.9.
 
 Outline (about 9 tasks): dns-wire response walker (TTL offsets, CNAME targets, SOA minimum)
 → `SPEC-cache` + ADR-003 → byte-capped LRU cache with TTL math → negative caching (RFC 2308)
@@ -370,3 +371,69 @@ Small, local decisions, each settled in the spec task shown. They don't need an 
 | Blocked-answer details (AA, EDE, ANY, no SOA) drift from FTL | Low | Each row of SPEC §1.2 is a test. hickory parses every reply. The D1 doc pins FTL source lines |
 | Compiling 1M domains at startup is single-threaded and slows boot on the Pi | Low (M2) | Measured in M2.15 on the Mac. In M4, gravity compiles on a blocking thread and hot-swaps |
 | M2.1, M2.13 and M2.14 exceed the ~300-line limit | Med | Each of those tasks says where to split |
+
+## 11. M3 plan (autonomous run, 2026-12-18)
+
+### 11.1 Gate G3
+
+Felix asked for M3 to run autonomously with every decision logged in `decision-log.md`
+(#59 onwards) instead of stopping, the same rules as the M2 run.
+
+- **ADR-003** is written in M3.1 and used under that approval (review with the log).
+- **zig + cargo-zigbuild** are installed on the Mac (plan §8).
+- **The Pi is not reachable** from this Mac (no host in `~/.ssh/config`, no `*.local` answer),
+  and running commands on it needs Felix's approval (SPEC §11). Everything up to the Pi run
+  is built; **M3.9's Pi run stops for Felix**.
+
+### 11.2 Approach
+
+- **Same rules as M1/M2** (§2): spec tasks before code, chunks of about 300 lines, risky items
+  first, one commit per task.
+- **Order:** specs → the dns-wire reply walker (the only new parser) → the cache crate →
+  negative caching → pipeline wiring → the zero-allocation proof → eviction bench → bench
+  harness → cross-compile and the Pi.
+- **Measure first** (SPEC §7.1.1): the cache starts as LRU. The eviction bench decides whether
+  SIEVE or S3-FIFO replaces it, with numbers.
+- **The cache sits behind policy** (ARCHITECTURE §4): only queries policy forwards look in
+  it, so M4's per-client rules stay correct without client-specific cache keys.
+- **CNAME targets wait for M4.** The outline put them in the walker, but nothing reads them
+  before M4's CNAME inspection; that task adds them (decision-log #60).
+
+### 11.3 Task list
+
+Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M2.
+
+**Phase K: Cache**
+- [ ] M3.1 `SPEC-cache.md` + ADR-003 + amendments (dns-wire walker, pipeline, daemon `[cache]`)
+- [ ] M3.2 dns-wire: reply walker (TTL offsets, minimum TTL, SOA negative TTL)
+- [ ] M3.3 cache: `fenrir-cache`, byte-capped LRU, TTL math
+- [ ] M3.4 cache: negative caching (RFC 2308) and what is never cached
+- [ ] M3.5 pipeline + daemon: cache path, `[cache]` config
+- [ ] M3.6 testkit: counting allocator + zero-allocation tests (blocked, cache hit)
+
+**Checkpoint K:** a repeated `dig` is answered from the cache with a falling TTL, and the
+blocked and cache-hit paths make zero allocations → push.
+
+**Phase L: Numbers**
+- [ ] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
+- [ ] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
+- [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi
+
+**Checkpoint L (M3 done):** cache hits are allocation-free; first Pi numbers recorded → push.
+
+### 11.4 Dependency graph
+
+```
+M3.1 ── M3.2 ── M3.3 ── M3.4 ── M3.5 ── M3.6                 ◆ K
+                          └──────────── M3.7
+M3.5 ── M3.8 ── M3.9                                          ◆ L
+```
+
+### 11.5 M3 risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Serving a cached answer with a wrong TTL or for the wrong question | High | TTL math is unit-tested with an injected clock; the key is ADR-008's `QueryKey`; the reply goes through the same ID/case/OPT fix-up as a fresh one |
+| The allocation test is flaky because other test threads allocate | Med | Count per thread (const thread-local), poll the handler future by hand on the test thread |
+| The Pi isn't reachable, so M3 can't close | High | Everything else is done first; M3.9 stops with a ready deploy script |
+| `QueryKey` (≈ 264 B inline) dominates small entries' memory | Low | Counted in the byte budget; measured in M3.7/M3.8; a compact key is a later optimization (ADR-008 allows it) |

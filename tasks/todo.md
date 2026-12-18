@@ -1477,19 +1477,197 @@ completes the M2 demo.
 
 ---
 
-# M3 Fast (outline: detailed at Gate G3)
+# M3 Fast
 
-- [ ] **Gate G3:** ADR-003 reviewed; Pi access approved; zig + cargo-zigbuild installed
-- [ ] dns-wire: response walker (TTL offsets, CNAME targets, SOA minimum)
-- [ ] `SPEC-cache.md` + ADR-003
-- [ ] cache: byte-capped LRU + TTL math
-- [ ] cache: negative caching (RFC 2308)
-- [ ] pipeline: cache path (hit = memcpy + patch)
-- [ ] testkit: counting allocator + zero-allocation tests (blocked, cache hit)
-- [ ] Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
-- [ ] `bench/` harness: query files, dnsperf scripts
-- [ ] Cross-compile + first Pi run + `bench/results/<date>-M3.md`
-- [ ] **Checkpoint M3:** cache hits make zero allocations; first Pi numbers recorded
+> Detailed 2026-12-18 (plan §11). Autonomous run: decisions go to `decision-log.md` (#59+).
+> Demo: a repeated query is answered from the cache with zero allocations; first Pi numbers.
+
+- [ ] **Gate G3:** ADR-003 written (M3.1, logged); zig + cargo-zigbuild installed; **Pi access
+      and approval to run commands on it: open** (blocks only M3.9)
+
+## Phase K: Cache
+
+### - [ ] M3.1 `SPEC-cache.md` + ADR-003 + amendments
+
+**Description:** Specifies the `cache` crate (entry layout, TTL math, byte budget, eviction,
+what is cached), the dns-wire reply walker it needs, the pipeline's cache path and the daemon's
+`[cache]` table. ADR-003 records "store wire bytes + TTL offsets".
+
+**Acceptance criteria:**
+- [ ] ADR-003: context (hit = memcpy), decision, alternatives (decoded records, hickory
+      `Message`, per-RRset cache), consequences (whole-message lifetime, key duplication)
+- [ ] SPEC-cache: API, entry cost formula, TTL rules (RFC 1035 §3.2.1, RFC 2181 §8, RFC 2308
+      §5), what is never cached, eviction, stats, tests
+- [ ] SPEC-dns-wire §5c (`walk_reply`), SPEC-pipeline §3a (cache rows), SPEC-daemon §11 (`[cache]`)
+- [ ] ARCHITECTURE §6/§10 point to ADR-003
+
+**Verification:** Felix reviews with the decision log.
+
+**Dependencies:** Gate G3 (ADR part). **Files:** `SPEC-cache.md`, `docs/adr/003-cache-wire-bytes.md`,
+`SPEC-dns-wire.md`, `SPEC-pipeline.md`, `SPEC-daemon.md`, `ARCHITECTURE.md`
+
+**Estimated scope:** S (docs)
+
+### - [ ] M3.2 dns-wire: reply walker
+
+**Description:** One bounded walk over an upstream reply that returns what a cache needs: the
+offset of every TTL field (all records except OPT), the smallest TTL, and the negative-caching
+TTL from an SOA in the authority section (RFC 2308 §5).
+
+**Acceptance criteria:**
+- [ ] `walk_reply(reply, &mut Vec<u16>) -> Result<ReplyInfo, ParseError>` per SPEC-dns-wire §5c,
+      sharing the record walker (no second parser)
+- [ ] TTLs with the top bit set count as 0 (RFC 2181 §8). The SOA's MINIMUM is read only after
+      both names were skipped inside its RDATA
+- [ ] Tests: offsets point at the right bytes (hickory-built replies, compressed names, OPT
+      skipped), min TTL, SOA rules, malformed SOA, every error path
+- [ ] The `dns_response_walk` fuzz target runs it (smoke run)
+
+**Verification:** `cargo test -p fenrir-dns-wire reply`; gate passes.
+
+**Dependencies:** M3.1. **Files:** `crates/dns-wire/src/{rr.rs,reply.rs,lib.rs}`, `fuzz/fuzz_targets/dns_response_walk.rs`
+
+**Estimated scope:** S
+
+### - [ ] M3.3 cache: byte-capped LRU + TTL math
+
+**Description:** New crate `fenrir-cache`: `QueryKey` → upstream reply bytes. A hit copies the
+bytes into the caller's buffer and lowers every TTL by the entry's age.
+
+**Acceptance criteria:**
+- [ ] `Cache::new(CacheOptions)`, `get(&key, now, out) -> bool`, `insert(&key, reply, now)`,
+      `stats()`, per SPEC-cache. Clock injected (`Instant`), no I/O
+- [ ] Byte budget: the entry cost formula of SPEC-cache; inserting evicts the least recently
+      used entries until the new one fits; an entry over the per-entry cap isn't stored
+- [ ] TTL math: age in whole seconds; a hit writes `ttl − age`; at `age ≥ lifetime` the entry is
+      a miss and is removed; lifetime clamped to `max_ttl`; TTL 0 → not cached
+- [ ] Tests: hit/miss, TTL decrement, expiry, LRU order, budget never exceeded, replacing a key,
+      DO/CD split entries
+
+**Verification:** `cargo test -p fenrir-cache`; gate passes.
+
+**Dependencies:** M3.2. **Files:** `Cargo.toml`, `crates/cache/*`
+
+**Estimated scope:** M
+
+### - [ ] M3.4 cache: negative caching (RFC 2308) and what is never cached
+
+**Description:** NXDOMAIN and NODATA are cached for the SOA's negative TTL, capped by
+`negative_max_ttl`. Everything that must not be reused isn't stored.
+
+**Acceptance criteria:**
+- [ ] NXDOMAIN / NODATA with an SOA → cached for min(SOA TTL, MINIMUM, other TTLs), capped
+- [ ] Without an SOA → not cached (RFC 2308 §5). SERVFAIL, REFUSED, other rcodes, TC=1, a
+      non-zero extended rcode, a malformed reply, a QDCOUNT ≠ 1 → not cached
+- [ ] Counters for each "not cached" reason are visible in `stats()`
+- [ ] Tests for each row
+
+**Verification:** `cargo test -p fenrir-cache`; gate passes.
+
+**Dependencies:** M3.3. **Files:** `crates/cache/src/*`
+
+**Estimated scope:** S
+
+### - [ ] M3.5 pipeline + daemon: cache path
+
+**Description:** Forwarded queries look in the cache first. A hit is copied, its TTLs aged, and
+it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and stored.
+
+**Acceptance criteria:**
+- [ ] `Pipeline::with_cache(Cache)`; `Status::Cached(ForwardReason)`; the `RefCell` borrow is
+      never held across `.await`
+- [ ] Blocked queries never touch the cache; policy runs before it, so a snapshot swap that
+      blocks a cached name blocks it at once
+- [ ] `[cache]` config: `size` (bytes, 0 = off), `max_ttl`, `negative_max_ttl`, with validation
+- [ ] Tests: second query → 0 resolver calls, ID/case/OPT per client, TTL drops with time
+      (paused clock), blocked after a swap, cache off; e2e with `FakeUpstream` sees 1 query for 2
+
+**Verification:** `cargo test -p fenrir-pipeline`, `cargo test -p fenrir`; gate passes. Manual:
+`dig` twice → the second answer's TTL is lower and the log says cached.
+
+**Dependencies:** M3.4. **Files:** `crates/pipeline/*`, `crates/fenrir/src/{config.rs,daemon.rs}`,
+`crates/fenrir/tests/cache.rs`, `deploy/fenrir.dev.toml`
+
+**Estimated scope:** M
+
+### - [ ] M3.6 testkit: counting allocator + zero-allocation tests
+
+**Description:** Proves SPEC §7.1.2: blocked and cache-hit answers make no heap allocation.
+
+**Acceptance criteria:**
+- [ ] `testkit::CountingAllocator` (wraps `System`, counts per thread) and
+      `allocations_during(f)`. Its `unsafe impl GlobalAlloc` is the second `unsafe` in the
+      workspace, dev-only (decision log)
+- [ ] `crates/pipeline/tests/alloc.rs`: after a warm-up, a blocked query and a cache hit (UDP
+      and EDNS client) allocate 0 times; a sanity check shows a miss does allocate
+- [ ] The test fails if the hit path allocates (checked by adding an allocation)
+
+**Verification:** `cargo test -p fenrir-pipeline --test alloc`; gate passes.
+
+**Dependencies:** M3.5. **Files:** `crates/testkit/src/alloc.rs`, `crates/pipeline/tests/alloc.rs`
+
+**Estimated scope:** S
+
+### - [ ] Checkpoint K: Cache
+- [ ] Gate passes. A repeated `dig` is answered from the cache with a lower TTL
+- [ ] Zero-allocation test passes for blocked and cache-hit paths
+- [ ] Push (Felix's instruction for this run); CI green
+
+## Phase L: Numbers
+
+### - [ ] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
+
+**Description:** Measure before choosing (SPEC §7.1.1): hit ratio on DNS-like traces and the
+cost per operation, then keep or replace LRU.
+
+**Acceptance criteria:**
+- [ ] Trace simulator with the three policies under the same byte budget; traces: Zipf
+      (α 0.8, 1.0) with one-hit wonders, and a scan
+- [ ] Results table in `bench/results/<date>-M3.md`; the choice and why in SPEC-cache and the log
+- [ ] If the winner isn't LRU, the cache switches and every cache test still passes
+
+**Verification:** `cargo bench -p fenrir-cache`; gate passes.
+
+**Dependencies:** M3.3. **Files:** `crates/cache/benches/eviction.rs`, `crates/cache/src/*`
+
+**Estimated scope:** M
+
+### - [ ] M3.8 `bench/` harness
+
+**Description:** Repeatable load runs: query files, one dnsperf script for the Mac and the Pi,
+and criterion numbers for a cache hit.
+
+**Acceptance criteria:**
+- [ ] `bench/queries/cached.txt` (SPEC §5 name), `bench/dnsperf.sh` (target, file, duration,
+      QPS; prints the dnsperf summary and the daemon's RSS when local)
+- [ ] criterion: `Cache::get` hit and a pipeline cache hit (`crates/pipeline/benches/hit.rs`)
+- [ ] A Mac loopback run of the cache-hit load ("not reference hardware")
+
+**Verification:** `cargo bench -p fenrir-cache`, `bench/dnsperf.sh` against the dev daemon.
+
+**Dependencies:** M3.5. **Files:** `bench/*`, `crates/cache/benches/*`, `crates/pipeline/benches/*`
+
+**Estimated scope:** S
+
+### - [ ] M3.9 Cross-compile + first Pi run ⚠ needs the Pi
+
+**Description:** Build the static `aarch64-unknown-linux-musl` binary with zigbuild, deploy it
+to the Pi Zero 2 W and record the first numbers against SPEC §12.2.
+
+**Acceptance criteria:**
+- [ ] `cargo zigbuild --release --target aarch64-unknown-linux-musl -p fenrir` works; size recorded
+- [ ] `bench/pi-deploy.sh` copies binary, config and lists, and starts `fenrir serve`
+- [ ] **On the Pi** (needs access + approval): idle RSS, RSS with a 1M gravity, startup time,
+      dnsperf cache-hit and blocked loads (link recorded), idle CPU → `bench/results/<date>-M3.md`
+- [ ] Fuzz targets 10 min each (SPEC §9)
+
+**Dependencies:** M3.8, Pi access. **Files:** `bench/pi-deploy.sh`, `bench/results/*`
+
+**Estimated scope:** S
+
+### - [ ] Checkpoint L: M3 done
+- [ ] Cache hits are allocation-free; first Pi numbers recorded
+- [ ] Gate passes, fuzzing clean → push
 
 # M4 Pi-hole core (outline: detailed at Gate G4)
 
