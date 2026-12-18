@@ -2,6 +2,7 @@
 #   cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml
 #   dig @127.0.0.1 -p 1053 example.com A
 #   dig @127.0.0.1 -p 1053 doubleclick.net A      # blocked: 0.0.0.0, EDE 15 (gravity)
+#   dig @127.0.0.1 -p 1053 example.com A          # again: from the cache, lower TTL
 # Relative paths are relative to this file (SPEC-daemon §10.1).
 
 [server]
@@ -21,6 +22,9 @@ deny_regex = ['(^|\.)telemetry\.example$']
 [[blocking.adlists]]
 path = "lists/dev-block.txt"
 kind = "block"
+
+[cache]
+size = 4194304   # bytes; 0 turns the cache off (SPEC-daemon §11)
 
 [log]
 level = "debug"

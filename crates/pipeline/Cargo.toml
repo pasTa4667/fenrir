@@ -9,16 +9,19 @@ repository.workspace = true
 
 [dependencies]
 arc-swap.workspace = true
+fenrir-cache.workspace = true
 fenrir-dns-server.workspace = true
 fenrir-dns-wire.workspace = true
 fenrir-policy.workspace = true
 fenrir-upstream.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 fenrir-testkit.workspace = true
 hickory-proto.workspace = true
-tokio.workspace = true
+# `tokio::time::pause` for cache-aging tests (decision-log #4).
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

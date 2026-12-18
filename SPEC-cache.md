@@ -111,7 +111,7 @@ small replies (ADR-003).
 
 | Reply | Cached? |
 |---|---|
-| `walk_reply` fails, QR=0, opcode ≠ 0, QDCOUNT ≠ 1 | no: `Malformed` |
+| `walk_reply` fails, QR=0, opcode ≠ 0, QDCOUNT ≠ 1, another question than the key's | no: `Malformed` |
 | TC=1 | no: `Truncated` (the transport already retried over TCP) |
 | RCODE NOERROR, ANCOUNT > 0 | yes, positive |
 | RCODE NOERROR, ANCOUNT 0 (NODATA, or a referral) | negative, only with an SOA in authority |
@@ -123,9 +123,9 @@ SERVFAIL isn't cached (RFC 2308 §7.1 allows up to 5 min; RFC 9520 asks resolver
 failures for ≥ 1 s). A forwarder's SERVFAIL usually means "upstream busy, try again", and
 coalescing already folds the burst of identical retries into one upstream query.
 
-The cache doesn't check that `reply` answers `key`: the transport accepted it only after a
-strict ID/peer/question match (SPEC-upstream §3), and the pipeline inserts only what the
-resolver returned for that key.
+The cache also checks that `reply`'s question is `key`'s (name ignoring case, type, class;
+`response_matches`), else `Malformed`. The transport already matched it (SPEC-upstream §3),
+but a wrong entry would be served to every later asker, so the cache doesn't rely on it.
 
 ## 6. Eviction (M3.3: LRU; M3.7 decides)
 

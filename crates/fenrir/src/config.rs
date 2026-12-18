@@ -7,6 +7,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use anyhow::{Context, bail, ensure};
+use fenrir_cache::CacheOptions;
 use fenrir_dns_server::IpNet;
 use serde::Deserialize;
 
@@ -24,6 +25,42 @@ pub struct Config {
     pub storage: StorageConfig,
     /// `[blocking]`: lists, blocking mode, special domains (SPEC-daemon §10).
     pub blocking: BlockingConfig,
+    /// `[cache]`: the response cache (SPEC-daemon §11).
+    pub cache: CacheConfig,
+}
+
+/// `[cache]` (SPEC-cache §2).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct CacheConfig {
+    /// Byte budget; 0 turns the cache off.
+    pub size: usize,
+    /// Cap on a positive entry's lifetime, in seconds.
+    pub max_ttl: u32,
+    /// Cap on an NXDOMAIN/NODATA entry's lifetime, in seconds.
+    pub negative_max_ttl: u32,
+}
+
+impl Default for CacheConfig {
+    fn default() -> Self {
+        let o = CacheOptions::default();
+        Self {
+            size: o.capacity,
+            max_ttl: o.max_ttl,
+            negative_max_ttl: o.negative_max_ttl,
+        }
+    }
+}
+
+impl CacheConfig {
+    /// The cache's options.
+    pub fn options(&self) -> CacheOptions {
+        CacheOptions {
+            capacity: self.size,
+            max_ttl: self.max_ttl,
+            negative_max_ttl: self.negative_max_ttl,
+        }
+    }
 }
 
 /// `[storage]`.
@@ -415,6 +452,15 @@ mod tests {
         assert_eq!(c.upstream.total_deadline(), Duration::from_secs(4));
         assert_eq!(c.upstream.max_outstanding, 256);
         assert_eq!(c.log.level, "info");
+        assert_eq!(c.cache.options(), CacheOptions::default());
+        assert_eq!(c.cache.size, 4 << 20);
+    }
+
+    #[test]
+    fn config_reads_the_cache_table() {
+        let c = Config::from_toml("[cache]\nsize = 0\nmax_ttl = 60\nnegative_max_ttl = 5").unwrap();
+        let o = c.cache.options();
+        assert_eq!((o.capacity, o.max_ttl, o.negative_max_ttl), (0, 60, 5));
     }
 
     #[test]
@@ -464,7 +510,7 @@ mod tests {
     #[test]
     fn config_unknown_keys_rejected() {
         assert!(err("[server]\nlisten_on = []").contains("unknown field `listen_on`"));
-        assert!(err("[cache]\nsize = 1").contains("unknown field `cache`"));
+        assert!(err("[cache]\nsizes = 1").contains("unknown field `sizes`"));
     }
 
     #[test]

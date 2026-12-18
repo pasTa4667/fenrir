@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
+use fenrir_cache::Cache;
 use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
 };
@@ -84,7 +85,8 @@ impl Daemon {
             ..ServerOptions::default()
         };
         let resolver = Coalescing::new(forwarder);
-        let handler = Pipeline::new(resolver, policy, NoopSink, config.server.max_udp_payload);
+        let handler = Pipeline::new(resolver, policy, NoopSink, config.server.max_udp_payload)
+            .with_cache(Cache::new(config.cache.options()));
         let extra = config.server.extra_networks.iter().map(|n| n.0).collect();
         let acl = ClientAcl::new(extra, Box::new(SystemInterfaces))
             .context("reading interface addresses for the client ACL")?;
@@ -140,7 +142,7 @@ pub fn serve(config: Config) -> anyhow::Result<()> {
     runtime.block_on(async {
         let daemon = Daemon::bind(&config, policy)?;
         let servers: Vec<_> = config.upstream.servers.iter().map(|a| a.0).collect();
-        info!(?servers, "forwarding");
+        info!(?servers, cache_bytes = config.cache.size, "forwarding");
         let mut terminate = signal(SignalKind::terminate()).context("installing SIGTERM")?;
         tokio::select! {
             () = daemon.run() => {}

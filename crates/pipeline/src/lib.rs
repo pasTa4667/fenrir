@@ -9,7 +9,12 @@
 //!
 //! The policy is an immutable snapshot behind an `ArcSwap`: loading it per query takes no
 //! lock, and a new snapshot (a gravity update) applies to the next query. The contract is
-//! `SPEC-pipeline.md`; cache, local records and CNAME inspection join in M3–M4.
+//! `SPEC-pipeline.md`.
+//!
+//! Forwarded answers are cached (SPEC-pipeline §3a): a repeated question is answered from the
+//! stored reply with its TTLs aged (RFC 1035 §3.2.1, RFC 2308), after the same fix-up. Policy
+//! runs first, so a name that becomes blocked is blocked at once, cached or not. Local records
+//! and CNAME inspection join in M4.
 
 mod event;
 mod pipeline;

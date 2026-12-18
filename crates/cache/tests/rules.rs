@@ -215,6 +215,15 @@ fn malformed_replies_are_not_cached() {
     trailing.push(0);
     wires.push(trailing);
     wires.push(vec![1, 2, 3]);
+    // Another question (name or type) than the key's.
+    for (qname, qtype) in [
+        ("www.example.org.", RecordType::A),
+        ("www.example.com.", RecordType::AAAA),
+    ] {
+        let mut other = good.clone();
+        other.queries = vec![Query::query(name(qname), qtype)];
+        wires.push(other.to_vec().unwrap());
+    }
     let mut c = Cache::new(CacheOptions::default());
     for wire in wires {
         assert_eq!(

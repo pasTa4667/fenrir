@@ -1576,22 +1576,24 @@ bytes into the caller's buffer and lowers every TTL by the entry's age.
 
 **Estimated scope:** S
 
-### - [ ] M3.5 pipeline + daemon: cache path
+### - [x] M3.5 pipeline + daemon: cache path
 
 **Description:** Forwarded queries look in the cache first. A hit is copied, its TTLs aged, and
 it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and stored.
 
 **Acceptance criteria:**
-- [ ] `Pipeline::with_cache(Cache)`; `Status::Cached(ForwardReason)`; the `RefCell` borrow is
+- [x] `Pipeline::with_cache(Cache)`; `Status::Cached(ForwardReason)`; the `RefCell` borrow is
       never held across `.await`
-- [ ] Blocked queries never touch the cache; policy runs before it, so a snapshot swap that
+- [x] Blocked queries never touch the cache; policy runs before it, so a snapshot swap that
       blocks a cached name blocks it at once
-- [ ] `[cache]` config: `size` (bytes, 0 = off), `max_ttl`, `negative_max_ttl` (SPEC-daemon §11)
-- [ ] Tests: second query → 0 resolver calls, ID/case/OPT per client, TTL drops with time
+- [x] `[cache]` config: `size` (bytes, 0 = off), `max_ttl`, `negative_max_ttl` (SPEC-daemon §11)
+- [x] Tests: second query → 0 resolver calls, ID/case/OPT per client, TTL drops with time
       (paused clock), blocked after a swap, cache off; e2e with `FakeUpstream` sees 1 query for 2
 
 **Verification:** `cargo test -p fenrir-pipeline`, `cargo test -p fenrir`; gate passes. Manual:
 `dig` twice → the second answer's TTL is lower and the log says cached.
+
+**Implementation note:** `Pipeline::with_cache`, `cache_stats()`, `Status::Cached`; a pipeline without `with_cache` has a capacity-0 cache (off). The cache now also checks the reply's question against the key (`response_matches`), so a wrong reply is never stored (decision-log #68). Tests: 4 new in `crates/pipeline/tests/pipeline.rs` (ID/case/OPT per client from one entry, paused-clock aging and expiry, a newly blocked cached name, no cache / wrong reply), `[cache]` config tests, `crates/fenrir/tests/cache.rs` (3 e2e: 1 upstream query for 2, `size = 0`, a large cached answer still TC over UDP). `forward_tcp.rs` now runs with the cache off (#69). Manual with `deploy/fenrir.dev.toml`: `dig example.com` 32 ms TTL 125, two seconds later 0 ms TTL 123; a NODATA with SOA (MINIMUM 1800) came back with SOA TTL 1799.
 
 **Dependencies:** M3.4. **Files:** `crates/pipeline/*`, `crates/fenrir/src/{config.rs,daemon.rs}`,
 `crates/fenrir/tests/cache.rs`, `deploy/fenrir.dev.toml`

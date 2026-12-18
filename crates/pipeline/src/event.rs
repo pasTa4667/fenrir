@@ -33,6 +33,8 @@ pub struct QueryEvent<'a> {
 pub enum Status {
     /// Policy said forward, and the resolver answered.
     Forwarded(ForwardReason),
+    /// Policy said forward, and the cache answered (SPEC-pipeline §3a).
+    Cached(ForwardReason),
     /// Answered locally as blocked.
     Blocked(BlockReason),
     /// Opcode other than QUERY: NOTIMP.

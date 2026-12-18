@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::mem::size_of;
 use std::time::Instant;
 
-use fenrir_dns_wire::{QueryKey, walk_reply};
+use fenrir_dns_wire::{QueryKey, response_matches, walk_reply};
 
 use crate::rules::{Skip, lifetime, ttl_value};
 
@@ -170,6 +170,10 @@ impl Cache {
         }
         let info = walk_reply(reply, &mut self.scratch).map_err(|_| Skip::Malformed)?;
         let lifetime = lifetime(&info, &self.options)?;
+        // A reply for another question would be served to every later asker of `key`.
+        if !response_matches(reply, info.header.id, key) {
+            return Err(Skip::Malformed);
+        }
         let cost = reply.len() + 2 * self.scratch.len() + ENTRY_OVERHEAD;
         if cost > self.options.capacity / 8 {
             return Err(Skip::TooLarge);

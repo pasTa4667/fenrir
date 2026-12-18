@@ -18,7 +18,8 @@ pub enum Skip {
     /// The entry would cost more than an eighth of the capacity.
     #[error("reply too large for the cache")]
     TooLarge,
-    /// The reply doesn't walk, isn't a response, isn't a QUERY, or hasn't exactly one question.
+    /// The reply doesn't walk, isn't a response, isn't a QUERY, hasn't exactly one question,
+    /// or its question isn't the key's.
     #[error("malformed reply")]
     Malformed,
     /// TC=1: only part of the answer.

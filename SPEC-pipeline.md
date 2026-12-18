@@ -114,6 +114,10 @@ pub enum Status { …, Cached(ForwardReason) }   // answered from the cache
   OPT treatment from §4. `insert`'s `Skip` is logged at `trace!`.
 - A cached event's `upstream` is `None`.
 
+**As built (M3.5):** a pipeline built without `with_cache` holds a capacity-0 cache (every
+lookup a miss, nothing stored), so `new` kept its M2 signature. `cache_stats()` exposes the
+counters (tests; M5 stats).
+
 ## 4. EDNS fix-up of forwarded replies (from SPEC-daemon §6)
 
 The resolver always asks with an OPT, so its reply usually has one:

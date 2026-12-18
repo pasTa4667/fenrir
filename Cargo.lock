@@ -419,6 +419,7 @@ dependencies = [
  "arc-swap",
  "clap",
  "fenrir-blocklist",
+ "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
  "fenrir-pipeline",
@@ -482,6 +483,7 @@ name = "fenrir-pipeline"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
  "fenrir-policy",

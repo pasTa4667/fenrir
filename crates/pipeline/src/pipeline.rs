@@ -1,9 +1,11 @@
 //! `Pipeline`: the server's handler (SPEC-pipeline §3, §4).
 
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Instant;
 
 use arc_swap::ArcSwap;
+use fenrir_cache::{Cache, CacheOptions, CacheStats};
 use fenrir_dns_server::{Handler, Outcome, Request};
 use fenrir_dns_wire::{
     BlockedReply, QueryView, Rcode, patch_id, restore_question_case, set_opt_payload, strip_opt,
@@ -29,6 +31,8 @@ pub struct Pipeline<R, S = NoopSink> {
     sink: S,
     /// The UDP payload size our OPTs advertise (`server.max_udp_payload`).
     payload_size: u16,
+    /// Forwarded answers (SPEC-pipeline §3a). Never borrowed across an `.await`.
+    cache: RefCell<Cache>,
 }
 
 impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
@@ -45,12 +49,28 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
             policy,
             sink,
             payload_size,
+            cache: RefCell::new(Cache::new(CacheOptions {
+                capacity: 0,
+                ..CacheOptions::default()
+            })),
         }
+    }
+
+    /// Answers forwarded queries from `cache` when it can. Without it, every forwarded
+    /// query is resolved.
+    pub fn with_cache(mut self, cache: Cache) -> Self {
+        self.cache = RefCell::new(cache);
+        self
     }
 
     /// The resolver (tests and stats).
     pub fn resolver(&self) -> &R {
         &self.resolver
+    }
+
+    /// The cache's counters (tests and stats).
+    pub fn cache_stats(&self) -> CacheStats {
+        self.cache.borrow().stats()
     }
 
     /// The flow of SPEC-pipeline §3. Returns what happened and which upstream answered.
@@ -86,7 +106,22 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
                 Decision::Forward(reason) => reason,
             }
         };
-        match self.resolver.resolve(&q.key(), RouteId::DEFAULT, out).await {
+        let key = q.key();
+        if self.cache.borrow_mut().get(&key, now(), out) {
+            if self.adjust(q, out) {
+                trace!(qname = q.qname().as_str(), "cached");
+                return (Outcome::Reply, Status::Cached(forward), None);
+            }
+            return (error_reply(q, Rcode::ServFail, out), Status::ServFail, None);
+        }
+        let resolved = self.resolver.resolve(&key, RouteId::DEFAULT, out).await;
+        if resolved.is_ok() {
+            // The raw reply, OPT and all: each later client gets its own fix-up (§4).
+            if let Err(skip) = self.cache.borrow_mut().insert(&key, out, now()) {
+                trace!(qname = q.qname().as_str(), %skip, "not cached");
+            }
+        }
+        match resolved {
             Ok(meta) if self.adjust(q, out) => {
                 trace!(
                     qname = q.qname().as_str(),
@@ -144,6 +179,11 @@ impl<R: Resolve, S: QueryEventSink> Handler for Pipeline<R, S> {
         });
         outcome
     }
+}
+
+/// The cache's clock: tokio's, so a paused test clock ages entries.
+fn now() -> Instant {
+    tokio::time::Instant::now().into_std()
 }
 
 /// An error reply to `q`, or a drop if it can't be written (only BADVERS can fail).

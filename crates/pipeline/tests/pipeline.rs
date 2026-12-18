@@ -1,5 +1,6 @@
 //! `Pipeline` as the server's handler (SPEC-pipeline §3–§5): the M1 behavior table (moved
-//! from the daemon's `ForwardHandler`), the blocked path, snapshots and events.
+//! from the daemon's `ForwardHandler`), the blocked path, snapshots, events and the cache
+//! path (§3a).
 
 #![allow(
     clippy::unwrap_used,
@@ -14,6 +15,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use arc_swap::ArcSwap;
+use fenrir_cache::{Cache, CacheOptions};
 use fenrir_dns_server::{Handler, Outcome, Protocol, Request};
 use fenrir_dns_wire::{QueryKey, QueryView};
 use fenrir_pipeline::{Pipeline, QueryEvent, QueryEventSink, Status};
@@ -131,6 +133,14 @@ impl Harness {
     async fn handle(&self, packet: &[u8]) -> (Outcome, Message) {
         self.handle_from(packet, IpAddr::V4(Ipv4Addr::LOCALHOST))
             .await
+    }
+
+    /// The same harness with a default cache.
+    fn cached(mut self) -> Self {
+        self.pipeline = self
+            .pipeline
+            .with_cache(Cache::new(CacheOptions::default()));
+        self
     }
 
     fn calls(&self) -> u32 {
@@ -335,4 +345,76 @@ async fn a_swapped_snapshot_applies_to_the_next_query() {
             Status::Blocked(BlockReason::ExactDeny)
         ]
     );
+}
+
+// ---- The cache path (§3a) ----
+
+#[tokio::test(flavor = "local")]
+async fn a_repeated_question_is_answered_from_the_cache() {
+    let h = Harness::denying(fake(Ok(upstream_reply("example.com."))), &[]).cached();
+    // DO=0 throughout: DO is part of the key (ADR-008).
+    let edns = QueryBuilder::new("example.com", 1).id(1).edns(4096, false);
+    let (_, first) = h.handle(&edns.clone().build()).await;
+    assert_eq!(first.answers[0].ttl, 300);
+    // Another client, another ID and case, no EDNS: the stored reply made its own.
+    let q = QueryBuilder::new("EXAMPLE.com", 1).id(2).build();
+    let (outcome, m) = h.handle(&q).await;
+    assert_eq!((outcome, h.calls()), (Outcome::Reply, 1));
+    assert_eq!(m.metadata.id, 2);
+    assert_eq!(m.queries[0].name().to_ascii(), "EXAMPLE.com.");
+    assert_eq!(m.answers[0].data, RData::A(A::new(192, 0, 2, 1)));
+    assert!(m.edns.is_none() && m.additionals.is_empty());
+    // An EDNS client gets our payload size, not the upstream's 4096.
+    let (_, m) = h.handle(&edns.id(3).build()).await;
+    assert_eq!(m.edns.unwrap().max_payload(), 1232);
+    assert_eq!(h.calls(), 1);
+    let events = h.events.0.borrow();
+    let cached = Status::Cached(ForwardReason::NotListed);
+    assert_eq!(events[1], (cached, 0, None, "example.com".into()));
+    assert_eq!(events[2].0, cached);
+    let stats = h.pipeline.cache_stats();
+    assert_eq!((stats.hits, stats.inserted), (2, 1));
+}
+
+#[tokio::test(flavor = "local", start_paused = true)]
+async fn cached_ttls_fall_with_the_clock_until_the_entry_expires() {
+    let h = Harness::denying(fake(Ok(upstream_reply("example.com."))), &[]).cached();
+    let q = QueryBuilder::new("example.com", 1).build();
+    h.handle(&q).await;
+    tokio::time::advance(Duration::from_secs(100)).await;
+    let (_, m) = h.handle(&q).await;
+    assert_eq!((m.answers[0].ttl, h.calls()), (200, 1));
+    tokio::time::advance(Duration::from_secs(200)).await;
+    let (_, m) = h.handle(&q).await;
+    assert_eq!(
+        (m.answers[0].ttl, h.calls()),
+        (300, 2),
+        "expired: resolved again"
+    );
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_cached_name_that_becomes_blocked_is_blocked() {
+    let h = Harness::denying(fake(Ok(upstream_reply("ads.test."))), &[]).cached();
+    let q = QueryBuilder::new("ads.test", 1).build();
+    h.handle(&q).await;
+    let mut b = PolicyBuilder::new();
+    b.deny_exact("ads.test").unwrap();
+    h.policy.store(Arc::new(b.build().unwrap()));
+    let (_, m) = h.handle(&q).await;
+    assert_eq!(m.answers[0].data, RData::A(A::new(0, 0, 0, 0)));
+    assert_eq!(h.pipeline.cache_stats().hits, 0);
+}
+
+#[tokio::test(flavor = "local")]
+async fn without_a_cache_or_for_bad_replies_every_query_is_resolved() {
+    let q = QueryBuilder::new("example.com", 1).build();
+    let plain = Harness::denying(fake(Ok(upstream_reply("example.com."))), &[]);
+    // A reply for another question gets SERVFAIL and isn't stored either.
+    let wrong = Harness::denying(fake(Ok(upstream_reply("example.org."))), &[]).cached();
+    for h in [plain, wrong] {
+        h.handle(&q).await;
+        h.handle(&q).await;
+        assert_eq!(h.calls(), 2);
+    }
 }

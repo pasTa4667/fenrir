@@ -22,9 +22,10 @@ use tokio::net::{TcpStream, UdpSocket};
 use tokio::time::timeout;
 
 /// A running daemon on `127.0.0.1:0` forwarding to `upstream`; returns its TCP address.
+/// The cache is off: these tests count what reaches the upstream per client query.
 async fn start(upstream: SocketAddr) -> SocketAddr {
     let config = Config::from_toml(&format!(
-        "[server]\nlisten = [\"127.0.0.1:0\"]\n[upstream]\nservers = [\"{upstream}\"]"
+        "[server]\nlisten = [\"127.0.0.1:0\"]\n[upstream]\nservers = [\"{upstream}\"]\n[cache]\nsize = 0"
     ))
     .unwrap();
     let daemon = common::bind(&config).unwrap();
