@@ -22,6 +22,7 @@ fenrir-blocklist = { path = "crates/blocklist" }
 fenrir-policy = { path = "crates/policy" }
 fenrir-pipeline = { path = "crates/pipeline" }
 fenrir-cache = { path = "crates/cache" }
+fenrir-store = { path = "crates/store" }
 
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }
@@ -35,6 +36,9 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 memmap2 = "0.9"
 regex = "1.13"
 arc-swap = "1.9"
+
+# Persistence (M4)
+rusqlite = { version = "0.43", features = ["bundled"] }
 
 # Config, CLI, errors, logging
 serde = { version = "1.0", features = ["derive"] }

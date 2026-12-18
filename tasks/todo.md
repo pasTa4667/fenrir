@@ -1719,19 +1719,21 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Implementation evidence:** Contract cross-checked against SPEC persistence/runtime/security requirements and existing event/policy interfaces. Initial schema recorded before migration code; baseline full gate passes.
 
-### - [ ] M4.2 Store migrations
+### - [x] M4.2 Store migrations
 
 **Description:** Store migrations, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Create both databases and default group idempotently; enforce foreign keys and version checks.
-- [ ] Disposable-DB tests prove reopen, invalid-state errors and rejection of newer schema versions.
+- [x] Create both databases and default group idempotently; enforce foreign keys and version checks.
+- [x] Disposable-DB tests prove reopen, invalid-state errors and rejection of newer schema versions.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.1. **Files likely touched:** crates/store/{Cargo.toml,src/lib.rs,src/schema.rs,tests/schema.rs}; Cargo.toml.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Implementation evidence:** RED unresolved Database/Error; GREEN 3 schema tests (fresh/reopen/WAL/read-only/constraints/future/unversioned/incomplete/corrupt/I/O). Full workspace tests, fmt, clippy and build pass.
 
 ### - [ ] M4.3 Store writer and managed entities
 

@@ -495,7 +495,7 @@ authorizes the initial push, not automatic future checkpoint pushes.
 Acceptance criteria, verification, dependencies and likely files are in `todo.md`.
 
 - [x] M4.1 Store contract and initial schema
-- [ ] M4.2 Store migrations
+- [x] M4.2 Store migrations
 - [ ] M4.3 Store writer and managed entities
 - [ ] M4.4 Store history batches and retention
 - [ ] M4.5 Gravity contract
