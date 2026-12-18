@@ -465,7 +465,7 @@ stateDiagram-v2
 | 003 | [Cache stores wire bytes + TTL offsets](docs/adr/003-cache-wire-bytes.md): whole-message entries, lifetime = smallest TTL, byte budget | **Accepted.** M3.1 with [SPEC-cache](SPEC-cache.md) |
 | 004 | [Hand-written hot-path parser](docs/adr/004-hand-written-hot-path-parser.md). hickory-proto for record types and as test oracle | **Accepted.** M1.3 with [SPEC-dns-wire](SPEC-dns-wire.md) |
 | 005 | [Resolver dispatch](docs/adr/005-resolver-dispatch.md): an enum in the daemon, a generic pipeline, no `dyn` | **Accepted.** M1 (trait), M8–M9 (variants) |
-| 006 | [rustls with ring](docs/adr/006-tls-ring.md), explicit provider and verified HTTPS | Accepted under M4 plan |
+| 006 | [rustls with AWS-LC](docs/adr/006-tls-ring.md), hybrid PQ + classical TLS and verified HTTPS | Accepted under M4 plan |
 | 007 | [Client access](docs/adr/007-client-access-local-subnets.md): directly connected subnets + `extra_networks`, lazy refresh | **Accepted.** M1 |
 | 008 | [Shared `QueryKey`](docs/adr/008-shared-query-key.md) for the cache and in-flight merging | **Accepted.** M1 |
 

@@ -1,6 +1,8 @@
 //! Adlist ingestion with RFC 1035 name bounds and RFC 9110 conditional requests.
 
+mod download;
 mod parse;
+pub use download::{Cached, Downloader};
 pub use parse::{MAX_ENTRIES, MAX_SOURCE_BYTES, Parsed, normalize, parse};
 
 /// Invalid/unsafe inputs never become broader blocking rules.
@@ -15,4 +17,28 @@ pub enum Error {
     /// Non-comment data contained no usable entries.
     #[error("adlist contains no valid entries")]
     EmptyInvalid,
+    /// HTTP client, transport or TLS failure.
+    #[error(transparent)]
+    Http(#[from] reqwest::Error),
+    /// On-disk source/cache I/O.
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+    /// Source was not UTF-8.
+    #[error(transparent)]
+    Utf8(#[from] std::string::FromUtf8Error),
+    /// Atomic replacement failed.
+    #[error(transparent)]
+    Write(#[from] fenrir_blocklist::WriteError),
+    /// Unsupported scheme or embedded credentials.
+    #[error("invalid adlist URL")]
+    Url,
+    /// Expected 200 or a usable 304.
+    #[error("unexpected adlist HTTP status {0}")]
+    Status(u16),
+    /// Malformed on-disk validator envelope.
+    #[error("invalid adlist cache")]
+    Cache,
+    /// A process-wide TLS provider lacks the required hybrid/classical key exchanges.
+    #[error("TLS provider must support X25519MLKEM768, X25519 and P-256")]
+    TlsProvider,
 }

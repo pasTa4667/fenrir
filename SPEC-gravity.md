@@ -21,7 +21,8 @@ exact/suffix) per source; blocklist builder merges membership across sources.
 
 ## Downloading and files
 
-Reuse a reqwest async client with ADR-006's explicit ring provider, normal certificate
+Reuse a reqwest async client with ADR-006's explicit AWS-LC provider (hybrid PQ and
+conventional key exchange, TLS 1.3 and TLS 1.2), normal certificate
 validation, no environment proxy, 30-second total timeout, 10-second connect timeout,
 and at most 3 redirects. Only HTTP(S) URLs without credentials are allowed; never follow
 an HTTPS-to-HTTP redirect. No cookies, compression, external DNS resolver or extra TLS

@@ -145,7 +145,7 @@ was written and are pinned by `Cargo.lock`.
 | rusqlite | 0.43 (`bundled`) | SQLite persistence | store |
 | axum | 0.8 | HTTP API server | api |
 | reqwest | 0.13 (`default-features = false`, `rustls-no-provider`, `http2`) | HTTP client: list downloads, CLI → API, DoH | gravity, fenrir, encrypted-upstream |
-| rustls / tokio-rustls | 0.23 / 0.26 (ring provider) | TLS for DoT, DoH and downloads | encrypted-upstream, gravity |
+| rustls / tokio-rustls | 0.23 / 0.26 (AWS-LC provider; hybrid PQ + classical TLS) | TLS for DoT, DoH and downloads | encrypted-upstream, gravity |
 | ring | 0.17 | Crypto primitives for DNSSEC signature checks | dnssec |
 | serde + toml | 1.0 / 1.2 | Config file | fenrir |
 | clap | 4.6 (derive) | CLI parsing | fenrir |
@@ -161,7 +161,7 @@ was written and are pinned by `Cargo.lock`.
 - M2 (approved 2026-12-17): xxhash-rust: `xxh3` (it enables nothing by default). memmap2,
   arc-swap, regex: default features
 - M4 (approved autonomous plan): rusqlite: `bundled`; idna: defaults;
-  reqwest: no defaults, `rustls-no-provider`, `http2`; rustls: no defaults, `ring`, `std`,
+  reqwest: no defaults, `rustls-no-provider`, `http2`; rustls: no defaults, `aws_lc_rs`, `std`,
   `tls12` (ADR-006). tokio `sync` also serves the store's async acknowledgements.
 
 **Dev tools:**
@@ -169,10 +169,12 @@ was written and are pinned by `Cargo.lock`.
 - hickory-proto is a dev-dependency of dns-wire until a non-test use needs it.
 - Tools to install: cargo-fuzz (nightly), `dnsperf`, `zig` + `cargo-zigbuild`.
 
-**Why ring and not aws-lc-rs:**
-- ring cross-compiles to `aarch64-musl` without cmake.
-- reqwest 0.13 defaults to aws-lc-rs. So we use `rustls-no-provider` and install the ring
-  provider at startup.
+**TLS provider (ADR-006, revised with Felix's explicit approval):**
+- AWS-LC offers hybrid X25519MLKEM768 **and** conventional X25519/P-256. Keep TLS 1.3
+  and TLS 1.2 compatibility; never require a PQ-capable server or disable certificate checks.
+- Install the provider explicitly with reqwest `rustls-no-provider`; no ring deprecation
+  exception or version downgrade. Ring remains a separate future DNSSEC primitive choice.
+- Non-FIPS aarch64-musl needs a C/C++ cross-compiler; verify the actual static zigbuild.
 
 **Deliberately not used** (they are what we're here to learn): `hickory-server`,
 `hickory-resolver`, `hickory-recursor`, `hickory-client`.
