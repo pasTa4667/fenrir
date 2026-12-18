@@ -1879,19 +1879,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing Log/Limits; GREEN bounded churn, pending-ID lifetime, closure, invalid config and repeated intake wrap/full zero-allocation checks. Full gate passes.
 
-### - [ ] M4.11 Counters and top-N sketch
+### - [x] M4.11 Counters and top-N sketch
 
 **Description:** Counters and top-N sketch, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Count total/blocked/cached/local/forwarded/failures/drops consistently through ring wraps.
-- [ ] Bound approximate top-domain/client memory; deterministic ranking tests and no unbounded exact-name map.
+- [x] Count total/blocked/cached/local/forwarded/failures/drops consistently through ring wraps.
+- [x] Bound approximate top-domain/client memory; deterministic ranking tests and no unbounded exact-name map.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.10. **Files likely touched:** crates/query-log/src/{stats.rs,lib.rs}; crates/query-log/tests/stats.rs.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing HeavyHitters; GREEN fixed-cap Space-Saving estimates/error, heavy-name ranking and counters independent of ring eviction/intern drops; full gate passes.
 
 ### - [ ] M4.12 Batched query persistence and drain
 

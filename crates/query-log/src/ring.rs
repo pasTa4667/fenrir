@@ -133,6 +133,7 @@ pub struct Log {
     pending: Vec<Event>,
     names: Table<Arc<str>>,
     clients: Table<IpAddr>,
+    stats: crate::Stats,
     /// Intern-table saturation drops (distinct from intake drops).
     pub intern_dropped: u64,
     /// Full pending-buffer drops (ring/counters still retain the event).
@@ -171,11 +172,17 @@ impl Log {
                 pending: Vec::with_capacity(limits.pending),
                 names: Table::new(limits.names, limits.name_bytes),
                 clients: Table::new(limits.clients, usize::MAX),
+                stats: crate::Stats::default(),
                 intern_dropped: 0,
                 persistence_dropped: 0,
             },
         ))
     }
+    /// Cumulative counters and bounded approximate top-N lists.
+    pub fn stats(&self) -> &crate::Stats {
+        &self.stats
+    }
+
     /// Events retained in the recent ring.
     pub fn len(&self) -> usize {
         self.ring.len()
@@ -205,6 +212,8 @@ impl Log {
         loop {
             let item = self.intake.0.queue.borrow_mut().pop_front();
             let Some(mut item) = item else { break };
+            self.stats
+                .record(item.name.as_str(), item.client, item.event.status);
             if self.ring.len() == self.limits.ring {
                 self.evict();
             }

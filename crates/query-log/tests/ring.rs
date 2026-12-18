@@ -32,6 +32,8 @@ fn bounded_churn_pending_lifetime_and_closed_intake() {
         assert!(log.len() <= 2 && log.name_count() <= 3);
     }
     assert!(sink.dropped() > 0);
+    assert_eq!(log.stats().total, 60);
+    assert_eq!(log.stats().statuses[0], 60);
     let rows = log.take_pending();
     assert!(rows.len() <= limits.pending);
     assert!(
