@@ -18,6 +18,7 @@ mod header;
 mod key;
 mod name;
 mod query;
+mod reply;
 mod request;
 mod response;
 mod rr;
@@ -28,6 +29,7 @@ pub use header::{Header, ParseError};
 pub use key::QueryKey;
 pub use name::{NameBuf, NameError, TextNameError};
 pub use query::QueryView;
+pub use reply::{ReplyInfo, walk_reply};
 pub use request::write_query;
 pub use response::{
     Rcode, WriteError, patch_id, response_matches, restore_question_case, set_opt_payload,

@@ -1,10 +1,11 @@
-//! Hostile bytes through the reply path: response match → record walk → OPT edits
-//! (SPEC-dns-wire §6). Any panic, hang or out-of-memory is a bug; so is a broken invariant.
+//! Hostile bytes through the reply path: response match → record walk → OPT edits → the
+//! cache's reply walker (SPEC-dns-wire §5c, §6). Any panic, hang or out-of-memory is a bug; so is a broken invariant.
 
 #![no_main]
 
 use fenrir_dns_wire::{
     QueryView, patch_id, response_matches, restore_question_case, set_opt_payload, strip_opt,
+    walk_reply,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -47,6 +48,19 @@ fuzz_target!(|packet: &[u8]| {
             assert_eq!(strip_opt(&mut stripped), Ok(false));
         }
         Ok(false) | Err(_) => assert_eq!(stripped, packet),
+    }
+
+    // The cache's walk validates what `strip_opt` validates (plus SOA RDATA), and its TTL
+    // offsets are in order, inside the packet, one per non-OPT record.
+    let mut offsets = Vec::new();
+    if let Ok(info) = walk_reply(packet, &mut offsets) {
+        assert!(strip_opt(&mut packet.to_vec()).is_ok());
+        assert!(offsets.windows(2).all(|w| w[0] < w[1]));
+        assert!(offsets.iter().all(|&o| usize::from(o) + 4 <= packet.len()));
+        let h = info.header;
+        let records = usize::from(h.ancount) + usize::from(h.nscount) + usize::from(h.arcount);
+        assert_eq!(offsets.len() + usize::from(info.edns.is_some()), records);
+        assert_eq!(info.min_ttl.is_some(), !offsets.is_empty());
     }
 
     let mut id = packet.to_vec();

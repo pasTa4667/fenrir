@@ -1510,22 +1510,24 @@ what is cached), the dns-wire reply walker it needs, the pipeline's cache path a
 
 **Estimated scope:** S (docs)
 
-### - [ ] M3.2 dns-wire: reply walker
+### - [x] M3.2 dns-wire: reply walker
 
 **Description:** One bounded walk over an upstream reply that returns what a cache needs: the
 offset of every TTL field (all records except OPT), the smallest TTL, and the negative-caching
 TTL from an SOA in the authority section (RFC 2308 §5).
 
 **Acceptance criteria:**
-- [ ] `walk_reply(reply, &mut Vec<u16>) -> Result<ReplyInfo, ParseError>` per SPEC-dns-wire §5c,
+- [x] `walk_reply(reply, &mut Vec<u16>) -> Result<ReplyInfo, ParseError>` per SPEC-dns-wire §5c,
       sharing the record walker (no second parser)
-- [ ] TTLs with the top bit set count as 0 (RFC 2181 §8). The SOA's MINIMUM is read only after
+- [x] TTLs with the top bit set count as 0 (RFC 2181 §8). The SOA's MINIMUM is read only after
       both names were skipped inside its RDATA
-- [ ] Tests: offsets point at the right bytes (hickory-built replies, compressed names, OPT
+- [x] Tests: offsets point at the right bytes (hickory-built replies, compressed names, OPT
       skipped), min TTL, SOA rules, malformed SOA, every error path
-- [ ] The `dns_response_walk` fuzz target runs it (smoke run)
+- [x] The `dns_response_walk` fuzz target runs it (smoke run)
 
 **Verification:** `cargo test -p fenrir-dns-wire reply`; gate passes.
+
+**Implementation note:** `reply.rs` (`walk_reply`, `ReplyInfo`); `rr.rs` gained `walk_with`, which hands each record's envelope (`Record`: section, type, TTL offset and value, RDATA range) to a visitor; `walk` is `walk_with` with a no-op. New `ParseError::MalformedSoa`. 8 `reply_*` tests (hickory-built replies with compression; offsets checked by patching and re-decoding). Six mutants (OPT skip, SOA section, first-SOA-only, both SOA bounds, top-bit rule) each fail tests. Fuzz: `dns_response_walk` checks offsets ordered and in bounds, one per non-OPT record, and that `walk_reply` accepting implies `strip_opt` accepting; 60 s smoke, 16.8 M runs, clean.
 
 **Dependencies:** M3.1. **Files:** `crates/dns-wire/src/{rr.rs,reply.rs,lib.rs}`, `fuzz/fuzz_targets/dns_response_walk.rs`
 

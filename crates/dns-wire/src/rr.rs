@@ -27,11 +27,24 @@ pub(crate) struct Sections {
     pub(crate) signed: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
+/// The section a record is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Section {
     Answer,
     Authority,
     Additional,
+}
+
+/// One record's envelope, as the walk saw it. The RDATA is `rdata_start..end`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Record {
+    pub(crate) section: Section,
+    pub(crate) rtype: u16,
+    /// Where the 4-byte TTL field starts.
+    pub(crate) ttl_at: usize,
+    pub(crate) ttl: u32,
+    pub(crate) rdata_start: usize,
+    pub(crate) end: usize,
 }
 
 /// Walks every record after the question, which ends at `start`. Fills `found` as it
@@ -42,6 +55,18 @@ pub(crate) fn walk(
     start: usize,
     found: &mut Sections,
 ) -> Result<(), ParseError> {
+    walk_with(packet, header, start, found, |_| Ok(()))
+}
+
+/// [`walk`], calling `visit` with each record's envelope before its OPT checks. An error
+/// from `visit` stops the walk.
+pub(crate) fn walk_with(
+    packet: &[u8],
+    header: &Header,
+    start: usize,
+    found: &mut Sections,
+    mut visit: impl FnMut(&Record) -> Result<(), ParseError>,
+) -> Result<(), ParseError> {
     let mut pos = start;
     let sections = [
         (Section::Answer, header.ancount),
@@ -50,7 +75,7 @@ pub(crate) fn walk(
     ];
     for (section, count) in sections {
         for index in 0..count {
-            pos = record(packet, pos, (section, index), found)?;
+            pos = record(packet, pos, (section, index), found, &mut visit)?;
         }
     }
     if pos == packet.len() {
@@ -66,6 +91,7 @@ fn record(
     pos: usize,
     (section, index): (Section, u16),
     found: &mut Sections,
+    visit: &mut impl FnMut(&Record) -> Result<(), ParseError>,
 ) -> Result<usize, ParseError> {
     let name_end = skip_name(packet, pos)?;
     let [t0, t1, c0, c1, ttl0, ttl1, ttl2, ttl3, l0, l1] = *packet
@@ -76,6 +102,14 @@ fn record(
     let end = rdata_start + usize::from(u16::from_be_bytes([l0, l1]));
     let rdata = packet.get(rdata_start..end).ok_or(ParseError::Truncated)?;
     let rtype = u16::from_be_bytes([t0, t1]);
+    visit(&Record {
+        section,
+        rtype,
+        ttl_at: name_end + 4,
+        ttl: u32::from_be_bytes([ttl0, ttl1, ttl2, ttl3]),
+        rdata_start,
+        end,
+    })?;
     if section == Section::Additional && matches!(rtype, TYPE_TSIG | TYPE_SIG) {
         found.signed = true;
     }

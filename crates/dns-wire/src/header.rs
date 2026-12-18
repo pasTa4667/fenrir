@@ -81,6 +81,9 @@ pub enum ParseError {
     /// The OPT's options don't fill its RDATA exactly (RFC 6891 §6.1.2).
     #[error("malformed EDNS option")]
     MalformedOption,
+    /// An SOA's RDATA isn't two names followed by exactly 20 bytes (RFC 1035 §3.3.13).
+    #[error("malformed SOA record")]
+    MalformedSoa,
 }
 
 impl Header {
