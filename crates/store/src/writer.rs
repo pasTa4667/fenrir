@@ -1,6 +1,6 @@
 //! Bounded command ingress; SQLite lives only on the writer thread.
 
-use crate::{Database, Error, Managed};
+use crate::{Database, Error, HistoryRow, Managed};
 use std::{
     path::Path,
     sync::mpsc::{self, SyncSender},
@@ -13,6 +13,7 @@ pub type Pending<T> = oneshot::Receiver<Result<T, Error>>;
 
 enum Command {
     Replace(Managed, bool, oneshot::Sender<Result<bool, Error>>),
+    History(Vec<HistoryRow>, i64, oneshot::Sender<Result<(), Error>>),
     Shutdown,
 }
 
@@ -25,6 +26,13 @@ impl WriterHandle {
     pub fn replace(&self, state: Managed, seed: bool) -> Result<Pending<bool>, Error> {
         let (tx, rx) = oneshot::channel();
         self.send(Command::Replace(state, seed, tx))?;
+        Ok(rx)
+    }
+
+    /// Queue one history transaction; retention is strict (`at_ms < cutoff`).
+    pub fn history(&self, rows: Vec<HistoryRow>, cutoff: i64) -> Result<Pending<()>, Error> {
+        let (tx, rx) = oneshot::channel();
+        self.send(Command::History(rows, cutoff, tx))?;
         Ok(rx)
     }
 
@@ -68,6 +76,9 @@ impl Writer {
                     match command {
                         Command::Replace(state, seed, reply) => {
                             let _ = reply.send(db.replace(&state, seed));
+                        }
+                        Command::History(rows, cutoff, reply) => {
+                            let _ = reply.send(db.history_batch(&rows, cutoff));
                         }
                         Command::Shutdown => break,
                     }

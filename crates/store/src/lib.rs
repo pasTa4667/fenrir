@@ -2,6 +2,8 @@
 //! DNS history records RFC 1035 questions; SQL is never executed per query.
 
 mod entities;
+mod history;
+pub use history::{HistoryRow, read_history};
 mod managed;
 mod schema;
 mod writer;

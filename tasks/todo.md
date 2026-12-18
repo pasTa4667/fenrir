@@ -1751,13 +1751,13 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Implementation evidence:** Split into typed snapshot commit plus writer commit. RED missing Managed/replace/load/Writer APIs; GREEN schema/entity/writer tests prove seed idempotence, rollback, read-only snapshot, queue-cap validation and startup errors. Full gate passes.
 
-### - [ ] M4.4 Store history batches and retention
+### - [x] M4.4 Store history batches and retention
 
 **Description:** Store history batches and retention, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Persist history in one transaction per batch; read-only history survives reopen.
-- [ ] Test configurable 30-day retention boundaries and failed-write reporting without silent data loss.
+- [x] Persist history in one transaction per batch; read-only history survives reopen.
+- [x] Test configurable 30-day retention boundaries and failed-write reporting without silent data loss.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -1765,9 +1765,13 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint M: Store
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Implementation evidence:** RED missing HistoryRow/read_history/history command; GREEN batch test proves durable text rows, strict cutoff, whole-batch rollback, bounded read limits and closed writer detection. Full gate passes.
+
+### - [x] Checkpoint M: Store
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
+
+**Evidence:** schema/entity/writer/history tests and full macOS gate pass; no deployment database touched.
 
 ### - [ ] M4.5 Gravity contract
 
