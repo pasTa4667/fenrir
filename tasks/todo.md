@@ -2067,19 +2067,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** Contract fixes threshold/recovery, shared transport state, bounded saturation and not-logged refusal before code.
 
-### - [ ] M4.22 Bounded rate-limit state machine
+### - [x] M4.22 Bounded rate-limit state machine
 
 **Description:** Bounded rate-limit state machine, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Injected-clock tests prove exact threshold/window boundary and full-interval recovery.
-- [ ] Share protocol state per IP; test IPv4/IPv6 independence and source-churn cap without limiter bypass.
+- [x] Injected-clock tests prove exact threshold/window boundary and full-interval recovery.
+- [x] Share protocol state per IP; test IPv4/IPv6 independence and source-churn cap without limiter bypass.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.21. **Files likely touched:** crates/dns-server/src/{rate.rs,lib.rs}; crates/dns-server/tests/rate.rs.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing limiter; GREEN exact threshold, full under-limit window recovery, fail-closed cap, idle expiry and invalid interval tests; full gate passes.
 
 ### - [ ] M4.23 UDP/TCP rate-limit admission
 

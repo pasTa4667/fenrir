@@ -20,6 +20,8 @@
 #![deny(clippy::indexing_slicing)]
 
 mod acl;
+mod rate;
+pub use rate::{RateLimit, RateOptions};
 mod admit;
 mod pktinfo;
 mod stats;

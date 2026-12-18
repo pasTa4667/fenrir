@@ -517,7 +517,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.19 CNAME reply walking and cache metadata
 - [x] M4.20 Pipeline local answers and CNAME inspection
 - [x] M4.21 Rate-limit contract
-- [ ] M4.22 Bounded rate-limit state machine
+- [x] M4.22 Bounded rate-limit state machine
 - [ ] M4.23 UDP/TCP rate-limit admission
 - [ ] M4.24 Daemon managed-state bootstrap
 - [ ] M4.25 Daemon gravity update and hot swap
