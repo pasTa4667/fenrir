@@ -53,6 +53,9 @@ listed in plan §10.5, settled by the spec tasks M2.2, M2.6 and M2.12) and asked
 other decision to be logged here for review after M2. Same rules as the M1 run (#2, #3): no
 pushes, and each task is committed once its gate passes.
 
+**Approved by Felix on 2026-12-18:** every entry below (#35–#58) and checkpoints G–J; pushed
+the same day (daaf701).
+
 | # | Task | Decision | Why / where |
 |---|---|---|---|
 | 35 | all | **No pushes** at checkpoints G–J (same reason as #2). Every checkpoint's push and hosted-CI check is left for Felix. | tasks/todo.md checkpoint notes |

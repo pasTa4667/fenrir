@@ -1,8 +1,8 @@
 # Implementation Plan: Fenrir
 
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
-> **M2 implemented** in the autonomous run of 2026-12-17 (checkpoints G–J reached, not
-> pushed); every decision taken on the way is in [`decision-log.md`](../decision-log.md).
+> **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
+> Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
 > Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 (done) and M2 in detail**
 > (§10, after Gate G2 on 2026-12-17) and **M3–M4 as an outline**. Each later milestone is
@@ -299,7 +299,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 **Phase G: TCP pipelining**
 - [x] M2.1 dns-server: concurrent pipelined TCP queries (decision-log #33)
 
-**Checkpoint G:** `dnsperf -m tcp` no longer shows head-of-line blocking → push.
+**Checkpoint G:** `dnsperf -m tcp` no longer shows head-of-line blocking → push. ✅
 
 **Phase H: Blocklist**
 - [x] M2.2 ADR-002 + `SPEC-blocklist.md`
@@ -307,7 +307,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 - [x] M2.4 blocklist: mmap reader + lookup ⚠ (the only `unsafe`)
 - [x] M2.5 blocklist: property tests + lookup bench
 
-**Checkpoint H:** a 1M-entry `gravity.bin` builds, opens and answers correctly → push.
+**Checkpoint H:** a 1M-entry `gravity.bin` builds, opens and answers correctly → push. ✅
 
 **Phase I: Blocked answers + policy**
 - [x] M2.6 `SPEC-policy.md` + SPEC-dns-wire amendment (blocked answers)
@@ -318,7 +318,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M1.
 - [x] M2.11 policy: special domains, blocking switch, reply selection
 
 **Checkpoint I:** `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is
-tested → push.
+tested → push. ✅
 
 **Phase J: Pipeline + daemon**
 - [x] M2.12 `SPEC-pipeline.md` + SPEC-daemon amendment (M2 config)
@@ -326,7 +326,8 @@ tested → push.
 - [x] M2.14 daemon: list files → `gravity.bin` → snapshot → `ArcSwap` (M2 demo)
 - [x] M2.15 M2 benchmark entry, demo, docs
 
-**Checkpoint J (M2 done):** a domain from a local list file returns `0.0.0.0` → push, then Gate G3.
+**Checkpoint J (M2 done):** a domain from a local list file returns `0.0.0.0` → push, then Gate G3. ✅
+Approved by Felix and pushed 2026-12-18 (daaf701).
 
 ### 10.4 Dependency graph
 

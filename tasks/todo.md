@@ -482,7 +482,7 @@ Manual: `dig @127.0.0.1 -p 1053 example.com A` → NOERROR with 2 A records via 
 ### - [x] Checkpoint C: Walking skeleton
 - [x] Gate passes
 - [x] `dig @127.0.0.1 -p 1053 example.com` is answered via Quad9 over UDP
-- [x] Felix has reviewed (approved 2026-12-17). Push and hosted CI still pending
+- [x] Felix has reviewed (approved 2026-12-17). Pushed with M1 (Checkpoint F)
 
 ## Phase D: EDNS0 + TCP (completes the M1 demo)
 
@@ -676,7 +676,7 @@ upstream sees UDP→TCP twice). Manual (Checkpoint D): `dig`, `dig +tcp … AAAA
 - [x] Gate passes
 - [x] `dig @127.0.0.1 -p 1053 example.com` and `dig @127.0.0.1 -p 1053 +tcp example.com AAAA` are both answered
 - [x] A large answer works: `dig @127.0.0.1 -p 1053 +bufsize=512 google.com TXT` → TC → TCP
-- [x] Felix has reviewed (approved 2026-12-17). Push and hosted CI still pending
+- [x] Felix has reviewed (approved 2026-12-17). Pushed with M1 (Checkpoint F)
 
 ## Phase E: Hardening (rest of M1 scope)
 
@@ -831,7 +831,7 @@ limits, the 1,025th key) + an e2e test (5 clients, mixed case and IDs → 1 upst
 **Estimated scope:** M
 
 ### - [x] Checkpoint E: Hardening
-- [x] Gate passes on macOS. CI (Linux + macOS) green after the push (not pushed; the full
+- [x] Gate passes on macOS. CI (Linux + macOS) green after the push (pushed with M1; the full
       gate — fmt, clippy, tests incl. the Linux-only `127.0.0.2` test — passes in Docker
       `rust:1.97-slim` on Linux)
 - [x] Every M1 responsibility of dns-wire, dns-server and upstream in SPEC §6 is implemented
@@ -918,7 +918,7 @@ sections in SPEC-dns-server (§11a) and SPEC-upstream (§10a), SPEC-daemon §4 (
 > Gate G2 passed 2026-12-17 (plan §10.1). The demo: a domain from a local list file returns
 > `0.0.0.0`. The semantics come from SPEC §1.2, checked against Pi-hole FTL v6.9 (D1).
 > **Implemented in the autonomous run of 2026-12-17**: every task done, checkpoints G–J
-> reached but not pushed. Review `decision-log.md` (#35–#58) first.
+> reached; approved by Felix and pushed 2026-12-18 (daaf701).
 
 - [x] **Gate G2:** D1 FTL v6 research recorded (`docs/research/D1-ftl-v6.md`); A4 → option (c);
       Q7, Q8, the M2 crate features and D1's seven decisions approved (2026-12-17)
@@ -974,10 +974,10 @@ reassembly buffer makes reading cancel-safe inside `select!`; queries run in a `
 **Estimated scope:** M. If it grows past ~300 lines, split it: spec + read/write split with a cap
 of 1 first, then concurrency.
 
-### - [ ] Checkpoint G: TCP pipelining
+### - [x] Checkpoint G: TCP pipelining
 - [x] Gate passes. `dnsperf -m tcp` shows no head-of-line blocking (32.4 ms avg)
 - [x] Linux: the M2.1 TCP tests pass in Docker (checked at Checkpoint H)
-- [ ] Felix has reviewed → push, CI green (not pushed: decision-log #35)
+- [x] Felix has reviewed → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701)
 
 ## Phase H: Blocklist
 
@@ -1120,10 +1120,10 @@ and measures lookup speed at 1M entries.
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint H: Blocklist
+### - [x] Checkpoint H: Blocklist
 - [x] Gate passes. A 1M-entry `gravity.bin` builds, opens and answers correctly (bench, M2.5)
 - [x] Linux: `fenrir-blocklist` and `fenrir-dns-server` tests pass in Docker (`rust:1.97-slim`)
-- [ ] Felix has reviewed → push, CI green on Linux and macOS (not pushed: decision-log #35)
+- [x] Felix has reviewed → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701)
 
 ## Phase I: Blocked answers + policy
 
@@ -1321,9 +1321,9 @@ every block decision to the reply the client gets, using the blocking-mode table
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint I: Blocked answers + policy
+### - [x] Checkpoint I: Blocked answers + policy
 - [x] Gate passes. `decide()` follows SPEC §1.2 step by step, and every blocked reply shape is tested
-- [ ] Felix has reviewed → push, CI green (not pushed: decision-log #35)
+- [x] Felix has reviewed → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701)
 
 ## Phase J: Pipeline + daemon
 
@@ -1468,12 +1468,12 @@ completes the M2 demo.
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint J: M2 done
+### - [x] Checkpoint J: M2 done
 - [x] The §6.1 M2 demo passes: a domain from a local list file returns `0.0.0.0`
       (`doubleclick.net` from `deploy/lists/dev-block.txt`, run 2026-12-17)
 - [x] Gate passes (246 tests). Linux checked in Docker for blocklist, dns-server and the
       musl build; hosted CI needs the push
-- [ ] Felix has approved → push; then start Gate G3 (not pushed: decision-log #35)
+- [x] Felix has approved → push: approved by Felix 2026-12-18 and pushed with M2 (daaf701); then Gate G3
 
 ---
 
