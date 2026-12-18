@@ -13,6 +13,8 @@
 #![deny(clippy::indexing_slicing)]
 
 mod blocked;
+mod cname;
+pub use cname::{CnameChain, cname_chain};
 mod local;
 pub use local::{LocalData, LocalRecord, write_local};
 mod edns;

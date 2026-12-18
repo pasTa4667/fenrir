@@ -51,6 +51,9 @@ pub struct Header {
 /// Why a message was rejected.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
+    /// A relevant CNAME has conflicting/invalid RDATA or loops/exceeds 16 links.
+    #[error("malformed or excessive CNAME chain")]
+    MalformedCname,
     /// The message ends before the header, the question or a record is complete.
     #[error("message truncated")]
     Truncated,

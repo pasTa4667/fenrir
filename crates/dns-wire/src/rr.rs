@@ -40,6 +40,8 @@ pub(crate) enum Section {
 pub(crate) struct Record {
     pub(crate) section: Section,
     pub(crate) rtype: u16,
+    pub(crate) class: u16,
+    pub(crate) owner_at: usize,
     /// Where the 4-byte TTL field starts.
     pub(crate) ttl_at: usize,
     pub(crate) ttl: u32,
@@ -105,6 +107,8 @@ fn record(
     visit(&Record {
         section,
         rtype,
+        class: u16::from_be_bytes([c0, c1]),
+        owner_at: pos,
         ttl_at: name_end + 4,
         ttl: u32::from_be_bytes([ttl0, ttl1, ttl2, ttl3]),
         rdata_start,

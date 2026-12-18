@@ -2015,19 +2015,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED different-route coalescing test observes one wrong shared exchange; GREEN route suffix selection and default-cache bypass regression, full suite passes. Resolver dispatch wiring remains in daemon task M4.24.
 
-### - [ ] M4.19 CNAME reply walking and cache metadata
+### - [x] M4.19 CNAME reply walking and cache metadata
 
 **Description:** CNAME reply walking and cache metadata, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Bounds-check CNAME owner/target relations, compression, RDATA and chain limits.
-- [ ] Store byte-accounted metadata; test malformed/looping/deep/unrelated chains without hit-path allocations.
+- [x] Bounds-check CNAME owner/target relations, compression, RDATA and chain limits.
+- [x] Store byte-accounted metadata; test malformed/looping/deep/unrelated chains without hit-path allocations.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.13. **Files likely touched:** dns-wire {rr.rs,reply.rs}; cache cache.rs; reply/cache tests.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing chain API; GREEN reachability/unrelated-record and loop regression with independent compressed hickory encoding. Fixed stack metadata decodes raw cached bytes without heap allocations; no extra per-entry memory. Full gate passes.
 
 ### - [ ] M4.20 Pipeline local answers and CNAME inspection
 
