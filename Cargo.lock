@@ -492,6 +492,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fenrir-gravity"
+version = "0.1.0"
+dependencies = [
+ "fenrir-blocklist",
+ "fenrir-store",
+ "idna",
+ "thiserror",
+]
+
+[[package]]
 name = "fenrir-pipeline"
 version = "0.1.0"
 dependencies = [

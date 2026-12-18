@@ -1789,19 +1789,21 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Implementation evidence:** SPEC-gravity defines exact accepted formats, IDNA, source/line/entry bounds, conditional validators and atomic last-good cache/candidate publication; checked against SPEC blocking semantics and existing blocklist writer.
 
-### - [ ] M4.6 Gravity parsers
+### - [x] M4.6 Gravity parsers
 
 **Description:** Gravity parsers, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Parse hosts (multiple names), plain domains and only ||d^ / @@||d^; normalize IDNA/case/trailing dots.
-- [ ] Deduplicate preserving semantics; test malformed/oversized names, comments and rejected ABP syntax.
+- [x] Parse hosts (multiple names), plain domains and only ||d^ / @@||d^; normalize IDNA/case/trailing dots.
+- [x] Deduplicate preserving semantics; test malformed/oversized names, comments and rejected ABP syntax.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.5. **Files likely touched:** crates/gravity/{Cargo.toml,src/lib.rs,src/parse.rs,tests/parse.rs}; Cargo.toml.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Implementation evidence:** RED missing parse/normalize; GREEN hosts, multiple aliases, IDNA, exact/suffix semantics, deduplication, source-kind mismatch, malformed names, HTML and line-limit tests. Full gate passes.
 
 ### - [ ] M4.7 Conditional adlist downloads
 
