@@ -111,3 +111,19 @@ gate passes.
 | 75 | M3.9 | Started OrbStack (Docker) to smoke-test the musl binary in `alpine:latest` and to run the full gate on Linux (`rust:1.97-slim`, as in M2). Both use only images already on the Mac. | bench/results/2026-12-18-M3.md |
 | 76 | M3.9 | The Pi scripts run Fenrir from `~/fenrir` on **port 1053 without root**, so the first numbers need no system change on the Pi (systemd, port 53 and privilege drop are M5). The 1M synthetic list is generated on the Mac and copied (the M2 generator). `start` needs `dig` on the Pi (`apt install dnsutils`). | bench/pi-deploy.sh, deploy/fenrir.pi*.toml |
 | 77 | M3.2 | `cargo fmt --check` in `fuzz/` reports two formatting diffs in `dns_query_parse.rs` from M2 (not in the workspace gate, which excludes `fuzz/`). Left alone as an unrelated change; a one-line `cargo fmt` in `fuzz/` fixes it whenever wanted. | fuzz/fuzz_targets/dns_query_parse.rs |
+
+# Decision log: M4 preparation
+
+Felix requested autonomous implementation through M4, with routine decisions logged here,
+existing changes pushed first, earlier checkpoints closed and physical-Pi tests deferred.
+The `/build auto` workflow still requires presenting the detailed plan for one explicit
+approval before implementation. **Felix subsequently replied “approve”; the M4 plan is
+approved and autonomous execution may proceed.**
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 78 | M3 closeout | Close checkpoints K–L and the software portion of M3.9 under Felix's instruction. **Physical-Pi validation is deferred, not passed:** Felix does not yet have a device. Keep the hardware runbook/follow-up explicit; no Pi measurements or hardware performance claims. | tasks/plan.md §11–12; tasks/todo.md M3 |
+| 79 | Initial push | Clean tree confirmed; pushed the 10 existing commits from `844c256` through `d0e533b` to `origin/master` before edits. Verified remote master equals local `d0e533b`. Hosted CI status is not verified (`gh` absent), so prior checkpoint completion does not assert green hosted CI. This request is not treated as authorization for future checkpoint pushes. | git push / git ls-remote; checkpoints K–L |
+| 80 | M4 plan | Expand the existing M4 outline into 28 ordered, dependency-declared tasks with acceptance criteria and checkpoints M–T. Scope stops at M4; use per-task RED/GREEN/full verification/commits and split oversized tasks before coding. **Await the required single plan approval**, then routine choices use this log rather than per-task approval. | tasks/plan.md §12; tasks/todo.md M4 |
+| 81 | Gate G4 design | For the module contracts: A5 manual exact/regex rules are group-scoped; A6 bounded/ref-counted domain/client tables reclaim only after ring and pending-batch references are gone, with counted drops on saturation; A8 local CNAME records are included with cycle/depth rejection. Identify clients by socket source IP, not untrusted ECS. Preserve decision order and allocation guarantees. | Plan §12.2; contracts due in M4.9/M4.13 |
+| 82 | M4 boundaries | Write the initial schema contract before migrations, use disposable databases in tests, seed existing TOML non-destructively, and never run destructive user-data migrations. Specify route-isolated cache/coalescing and a non-cyclic logging dependency before implementation. Keep the approved ACL/bind/rate defaults; no auth, deployment or M5 work. | Plan §12.1–12.2; M4.1/M4.13/M4.21 |

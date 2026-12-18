@@ -1,14 +1,15 @@
 # Implementation Plan: Fenrir
 
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
-> **M3: Phase K done, M3.7–M3.8 done, M3.9 waits for the Pi** (autonomous run 2026-12-18,
-> not pushed; decisions #59–#77 in the log).
+> **M3 closed for software work; physical-Pi validation explicitly deferred by Felix.**
+> Checkpoints K–L approved; existing commits pushed through `d0e533b` before M4 planning.
+> **M4 plan approved by Felix: executing autonomously** (§12). Decisions #78 onward.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
 > Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 (done) and M2 in detail**
-> (§10, after Gate G2 on 2026-12-17) and **M3–M4 as an outline**. Each later milestone is
-> broken into tasks once its gate (§9) has passed. M5–M9 get planned after M4.
+> (§10, after Gate G2 on 2026-12-17), **M3 in §11 and M4 in §12**. M5–M9 get planned
+> after M4. Physical-Pi measurements remain a separate deferred follow-up, not a passed test.
 
 ## 1. Overview
 
@@ -214,9 +215,9 @@ recorded, then its tasks get the full Step-4 treatment in `todo.md`.
 **Demo:** a domain from a local list file returns `0.0.0.0`.
 
 ### M3 Fast: cache → bench harness → first Pi deploy
-**Gate G3:** ADR-003 (cache layout) reviewed; Pi reachable, and Felix has approved running
-commands on it (SPEC §11); zig/zigbuild installed. **Detailed in §11** (autonomous run,
-2026-12-18); the Pi part of the gate is still open and only blocks M3.9.
+**Gate G3:** software requirements complete; **physical-Pi access and measurements explicitly
+deferred by Felix** (no device yet), not passed. Detailed in §11; checkpoints K–L closed
+for software work and pushed through `d0e533b`.
 
 Outline (about 9 tasks): dns-wire response walker (TTL offsets, CNAME targets, SOA minimum)
 → `SPEC-cache` + ADR-003 → byte-capped LRU cache with TTL math → negative caching (RFC 2308)
@@ -227,6 +228,8 @@ run + `bench/results/<date>-M3.md`.
 **Demo:** cache hits make zero allocations. First Pi numbers recorded.
 
 ### M4 Pi-hole core: store → gravity ∥ query-log → policy+ → CNAME inspection, rate limit
+**Detailed plan in §12 and `todo.md`, approved by Felix.** The outline below
+is retained as the milestone scope; the module contracts settle Gate G4 before their code.
 **Gate G4:** A5 (groups for manual allow/deny), A6 (size limit on the query-log name table)
 and A8 (local CNAME records) resolved (A7 was settled by D1: REFUSED); D1 findings in SPEC-policy;
 ADR-006 (rustls + ring) written; SQLite schema reviewed **before** its first migration is
@@ -385,7 +388,8 @@ Felix asked for M3 to run autonomously with every decision logged in `decision-l
 - **zig + cargo-zigbuild** are installed on the Mac (plan §8).
 - **The Pi is not reachable** from this Mac (no host in `~/.ssh/config`, no `*.local` answer),
   and running commands on it needs Felix's approval (SPEC §11). Everything up to the Pi run
-  is built; **M3.9's Pi run stops for Felix**.
+  is built. **Update for M4:** Felix has no physical Pi and explicitly deferred this run;
+  it does not block M4. See decision-log #78.
 
 ### 11.2 Approach
 
@@ -414,14 +418,18 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M2.
 - [x] M3.6 testkit: counting allocator + zero-allocation tests (blocked, cache hit)
 
 **Checkpoint K:** a repeated `dig` is answered from the cache with a falling TTL, and the
-blocked and cache-hit paths make zero allocations → push.
+blocked and cache-hit paths make zero allocations → push. ✅ Approved by Felix's current
+instruction; pushed through `d0e533b`. Hosted CI status has not been verified.
 
 **Phase L: Numbers**
 - [x] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
 - [x] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
-- [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi (everything but the Pi run is done)
+- [x] M3.9 Software portion: cross-compile (zigbuild), Pi deploy script and Mac/Linux results.
+  **Physical-Pi run deferred by Felix: no device yet; no Pi measurements claimed.**
 
-**Checkpoint L (M3 done):** cache hits are allocation-free; first Pi numbers recorded → push.
+**Checkpoint L (M3 software done):** ✅ Approved by Felix's current instruction and pushed
+through `d0e533b`; the physical-device criterion is explicitly waived for now, not passed.
+Hosted CI status has not been verified.
 
 ### 11.4 Dependency graph
 
@@ -439,3 +447,116 @@ M3.5 ── M3.8 ── M3.9                                          ◆ L
 | The allocation test is flaky because other test threads allocate | Med | Count per thread (const thread-local), poll the handler future by hand on the test thread |
 | The Pi isn't reachable, so M3 can't close | High | Everything else is done first; M3.9 stops with a ready deploy script |
 | `QueryKey` (≈ 264 B inline) dominates small entries' memory | Low | Counted in the byte budget; measured in M3.7/M3.8; a compact key is a later optimization (ADR-008 allows it) |
+
+## 12. M4 execution plan (approved by Felix)
+
+### 12.1 Scope and execution contract
+
+Felix requested autonomous execution **through M4 only**, routine decisions recorded in
+`decision-log.md`, the existing commits pushed first, and earlier milestone checkpoints
+closed. The initial push is complete (`d0e533b`). There is no physical Pi: M3's on-device
+measurements and any M4 Pi tests are **deferred, not passed**.
+
+Felix gave the single explicit `/build auto` approval: **“approve”**.
+Execute serially in dependency order, log decisions instead of routine review
+stops, and make one verified commit per task (splitting oversized tasks before coding).
+Do not delegate, deploy, change auth/ACL defaults, run destructive migrations, or proceed
+past M4. High-risk/irreversible work still requires explicit sign-off. The current request
+authorizes the initial push, not automatic future checkpoint pushes.
+
+### 12.2 Decisions for the module specs
+
+- **A5:** manual exact and regex allow/deny entries belong to groups, just like Pi-hole.
+  Existing unscoped rules seed the default group. Preserve SPEC §1.2 precedence.
+- **A6:** cap interned domain/client tables by entries and bytes; release names only after
+  ring and pending-batch references are gone. Bounded overflow drops/counts events and
+  must never reuse IDs while referenced. A bounded top-N sketch must not retain names
+  forever. Prove behavior under unique-name churn.
+- **A8:** include local CNAME records along with A/AAAA/PTR; reject cycles and cap chains.
+  Local replies retain the zero-allocation guarantee.
+- **Client identity:** socket source IP only; no trusted EDNS Client Subnet identity in M4.
+  Exact IP wins over longest-prefix network, otherwise the default group.
+- **Persistence:** separate `fenrir.db` (managed entities) and `queries.db` (history), one
+  writer thread, bounded channel, WAL and batched history transactions. Write the initial
+  schema contract before its migration; never destructively alter user data in this run.
+- **Gravity:** preserve local-file compatibility; conditional HTTP(S), IDNA and hosts/plain/
+  ABP-subset parsing; retain last-good files/snapshot on failure. Compile off-runtime.
+- **Route correctness:** cache and coalescing must be route-isolated, without adding client
+  identity to `QueryKey`. Specify the smallest compatible representation in M4.13.
+- **Logging boundary:** settle the event/sink contract without introducing a pipeline ↔
+  query-log dependency cycle; preserve fixed-size non-blocking intake and allocation tests.
+- **Rate limit:** implement the existing SPEC defaults, not new security defaults: shared
+  UDP/TCP client state, 1000/60 s, REFUSED, full under-limit-interval recovery, no query log.
+- **TLS:** ADR-006 selects rustls with ring; use only SPEC-listed dependencies/features.
+  Default tests stay hermetic; real adlist/network demos are explicitly opt-in.
+
+### 12.3 Ordered task list
+
+Acceptance criteria, verification, dependencies and likely files are in `todo.md`.
+
+- [ ] M4.1 Store contract and initial schema
+- [ ] M4.2 Store migrations
+- [ ] M4.3 Store writer and managed entities
+- [ ] M4.4 Store history batches and retention
+- [ ] M4.5 Gravity contract
+- [ ] M4.6 Gravity parsers
+- [ ] M4.7 Conditional adlist downloads
+- [ ] M4.8 Compile and publish gravity candidates
+- [ ] M4.9 Query-log contract
+- [ ] M4.10 Bounded intake, ring and interning
+- [ ] M4.11 Counters and top-N sketch
+- [ ] M4.12 Batched query persistence and drain
+- [ ] M4.13 Policy groups, local records and routes contract
+- [ ] M4.14 Client groups and adlist masks
+- [ ] M4.15 Group-scoped manual rules
+- [ ] M4.16 Local-answer wire synthesis
+- [ ] M4.17 Local record policy
+- [ ] M4.18 Conditional forwarding and route isolation
+- [ ] M4.19 CNAME reply walking and cache metadata
+- [ ] M4.20 Pipeline local answers and CNAME inspection
+- [ ] M4.21 Rate-limit contract
+- [ ] M4.22 Bounded rate-limit state machine
+- [ ] M4.23 UDP/TCP rate-limit admission
+- [ ] M4.24 Daemon managed-state bootstrap
+- [ ] M4.25 Daemon gravity update and hot swap
+- [ ] M4.26 Daemon query-log lifecycle
+- [ ] M4.27 M4 end-to-end parity regressions
+- [ ] M4.28 M4 runtime demo, benchmarks and closeout
+
+### 12.4 Checkpoints and verification
+
+| Checkpoint | Tasks | Required evidence |
+|---|---|---|
+| M: Store | 1–4 | Idempotent schema, managed entity round-trips, durable batch history |
+| N: Gravity | 5–8 | Parser/conditional-HTTP tests, last-good candidate behavior |
+| O: Query log | 9–12 | Bounded churn, counters/top-N, batches and shutdown drain |
+| P: Client policy | 13–15 | Default/network clients, scoped manual/adlist precedence |
+| Q: Answers | 16–20 | Local wire correctness, route isolation, CNAME/cache/client parity |
+| R: Rate limit | 21–23 | Threshold/recovery and UDP/TCP REFUSED without handler/log |
+| S: Daemon | 24–26 | Persistent managed state, zero-failure swaps, history on restart |
+| T: M4 done | 27–28 | End-to-end parity, real-adlist demo, benchmark report, static build |
+
+Each code task: RED → minimum GREEN → `cargo test --workspace --all-features` →
+`cargo fmt --all -- --check` →
+`cargo clippy --workspace --all-targets --all-features -- -D warnings` →
+`cargo build --workspace --all-features` → diff review → explicit-file commit and task mark.
+No weakened checks or skipped failing tests. At M4 close, run each wire fuzz target
+for 10 minutes and record Mac/Linux and cross-compile evidence, not substitute Pi claims.
+
+### 12.5 Risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| New schema/import damages configuration | Contract first, disposable databases, non-destructive idempotent seeding; stop for destructive changes |
+| Unique-name logging churn exceeds RAM or blocks DNS | Bounded intake/tables/batches, explicit drops, ID lifetime tests and allocation checks |
+| CNAME inspection bypassed on cache hit or crosses clients | Store chain metadata, inspect against current snapshot on every answer, multi-client swap regressions |
+| Routes reuse another upstream's cache/coalesced result | Route-isolation contract and identical-question/different-route tests before daemon wiring |
+| HTTP/compile failure breaks active gravity | Last-good copies, candidate validation, atomic publication and continuous loopback queries |
+| New dependencies break musl/TLS | ADR-006, approved features, static cross-build before M4 closes |
+| Physical reference performance cannot be measured | Deferred hardware follow-up; label Mac/Linux numbers and make no Pi claims |
+
+### 12.6 Deferred hardware validation
+
+When a physical Pi Zero 2 W exists and Felix authorizes commands on it, resume the M3
+runbook: link recorded, idle/1M-list RSS, startup, cache-hit/blocked loads and idle CPU.
+This is outside this autonomous M4 run and is not an implemented/passing test.

@@ -1482,8 +1482,8 @@ completes the M2 demo.
 > Detailed 2026-12-18 (plan §11). Autonomous run: decisions go to `decision-log.md` (#59+).
 > Demo: a repeated query is answered from the cache with zero allocations; first Pi numbers.
 
-- [ ] **Gate G3:** ADR-003 written (M3.1, logged) ✅; zig + cargo-zigbuild installed ✅; **Pi access
-      and approval to run commands on it: open** (blocks only M3.9)
+- [x] **Gate G3 (software):** ADR-003 written (M3.1, logged) ✅; zig + cargo-zigbuild installed ✅.
+      **Physical-Pi access/testing deferred by Felix: no device yet; does not block M4.**
 
 ## Phase K: Cache
 
@@ -1620,10 +1620,12 @@ it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and sto
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint K: Cache
+### - [x] Checkpoint K: Cache
 - [x] Gate passes (286 tests). A repeated `dig` is answered from the cache with a lower TTL (M3.5 manual run)
 - [x] Zero-allocation test passes for blocked and cache-hit paths (M3.6)
-- [ ] Felix has reviewed → push, CI green (not pushed in the autonomous run: decision-log #59)
+- [x] Felix authorized closing prior checkpoints; pushed through `d0e533b` before M4 planning.
+
+**Hosted CI:** not verified in this session (no `gh` installed); no green-CI claim is made.
 
 ## Phase L: Numbers
 
@@ -1665,7 +1667,7 @@ and criterion numbers for a cache hit.
 
 **Estimated scope:** S
 
-### - [ ] M3.9 Cross-compile + first Pi run ⚠ needs the Pi
+### - [x] M3.9 Cross-compile + deploy tooling (physical-Pi run deferred by Felix)
 
 **Description:** Build the static `aarch64-unknown-linux-musl` binary with zigbuild, deploy it
 to the Pi Zero 2 W and record the first numbers against SPEC §12.2.
@@ -1673,34 +1675,454 @@ to the Pi Zero 2 W and record the first numbers against SPEC §12.2.
 **Acceptance criteria:**
 - [x] `cargo zigbuild --release --target aarch64-unknown-linux-musl -p fenrir` works; size recorded (2,600,592 B)
 - [x] `bench/pi-deploy.sh` copies binary, config and lists, and starts `fenrir serve` (written, syntax-checked; never run against a Pi)
-- [ ] **On the Pi** (needs access + approval): idle RSS, RSS with a 1M gravity, startup time,
-      dnsperf cache-hit and blocked loads (link recorded), idle CPU → `bench/results/<date>-M3.md`
+- **Deferred, not passed — on the Pi:** idle RSS, RSS with a 1M gravity, startup time,
+  dnsperf cache-hit and blocked loads (link recorded), idle CPU. Felix has no device yet;
+  resume the existing runbook when hardware is available and commands are authorized.
 - [x] Fuzz targets 10 min each (SPEC §9): 239 M and 135 M runs, clean
 
-**Status:** blocked on the Pi (decision-log #62). Done so far: the musl binary (smoke-tested in Docker `alpine`, arm64: cache hit, block, TCP, 2.9 MB RSS), `deploy/fenrir.pi.toml` + `fenrir.pi-1m.toml`, `bench/pi-deploy.sh` (deploy/start/stats/stop, port 1053, no root), the runbook in `bench/results/2026-12-18-M3.md`, both fuzz targets 10 min, the full gate on Linux (Docker).
+**Status:** software portion complete; hardware criterion explicitly deferred by Felix
+(decision-log #78), not a passing hardware test. Done so far: the musl binary (smoke-tested in Docker `alpine`, arm64: cache hit, block, TCP, 2.9 MB RSS), `deploy/fenrir.pi.toml` + `fenrir.pi-1m.toml`, `bench/pi-deploy.sh` (deploy/start/stats/stop, port 1053, no root), the runbook in `bench/results/2026-12-18-M3.md`, both fuzz targets 10 min, the full gate on Linux (Docker).
 
 **Dependencies:** M3.8, Pi access. **Files:** `bench/pi-deploy.sh`, `deploy/fenrir.pi*.toml`, `bench/results/*`
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint L: M3 done
-- [ ] Cache hits are allocation-free ✅ (M3.6); **first Pi numbers recorded: pending the Pi**
-- [ ] Gate passes ✅ (macOS 286 tests, Linux 287), fuzzing clean ✅ → Felix reviews → push
+### - [x] Checkpoint L: M3 software done (hardware criterion deferred)
+- [x] Cache hits are allocation-free (M3.6); **first Pi numbers explicitly deferred, not recorded**.
+- [x] Prior evidence: macOS 286 tests, Linux 287; fuzzing clean. Felix authorized closing prior
+      checkpoints; pushed through `d0e533b`. Hosted CI status is unverified.
 
-# M4 Pi-hole core (outline: detailed at Gate G4)
+**Hardware follow-up:** execute M3.9's physical-Pi measurements once a device is available.
+This remains outstanding validation, outside the autonomous M4 scope.
 
-- [ ] **Gate G4:** A5, A6, A8 resolved (A7 settled by D1); D1 findings in SPEC-policy; ADR-006; SQLite schema reviewed before its first migration is committed
-- [ ] store: schema + migrations, writer thread, read-only connections
-- [ ] gravity: conditional download (ETag / If-Modified-Since)
-- [ ] gravity: parsers (hosts / plain / ABP subset) + IDNA normalization
-- [ ] gravity: compile + hot swap with 0 failed queries
-- [ ] query-log: intake + ring + interning (A6)
-- [ ] query-log: counters + top-N sketch
-- [ ] query-log: batched flush + 30-day prune
-- [ ] policy: groups / clients + adlist masks
-- [ ] policy: local records (+ A8)
-- [ ] policy: conditional-forwarding routes (`RouteId`)
-- [ ] pipeline: CNAME inspection
-- [ ] dns-server: per-client rate limit (REFUSED over UDP + TCP, fixed window, not logged: SPEC §1.2)
-- [ ] End-to-end tests: per-client blocking; query history survives a restart
-- [ ] **Checkpoint M4:** gravity built from real adlists, per-client blocking works, query history survives a restart
+# M4 Pi-hole core
+
+**Status:** detailed plan approved by Felix (“approve”); autonomous execution in progress.
+Scope stops at M4. M5 and physical-Pi validation are excluded.
+Each code task follows RED → GREEN → full workspace tests → fmt → clippy → workspace
+build → diff review → explicit-file commit (including task status). The full commands
+are in plan §12. Split before coding if a task exceeds ~300 changed lines or five files.
+
+### - [ ] M4.1 Store contract and initial schema
+
+**Description:** Store contract and initial schema, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Specify managed entities, scoped rules, routes, defaults, constraints and separate history DB before migrations.
+- [ ] Specify one writer, WAL, bounded commands, read-only readers, errors/shutdown and approved SQLite/TLS features.
+
+**Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
+
+**Dependencies:** None. **Files likely touched:** SPEC-store.md; ADR-006; SPEC.md; ARCHITECTURE.md.
+
+**Estimated scope:** S (docs only).
+
+### - [ ] M4.2 Store migrations
+
+**Description:** Store migrations, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Create both databases and default group idempotently; enforce foreign keys and version checks.
+- [ ] Disposable-DB tests prove reopen, invalid-state errors and rejection of newer schema versions.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.1. **Files likely touched:** crates/store/{Cargo.toml,src/lib.rs,src/schema.rs,tests/schema.rs}; Cargo.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.3 Store writer and managed entities
+
+**Description:** Store writer and managed entities, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Bounded typed commands round-trip adlists/groups/clients/manual rules/records/routes through one writer.
+- [ ] Transactional writes, off-runtime read-only snapshot loading and joined shutdown report failures explicitly.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.2. **Files likely touched:** crates/store/src/{writer.rs,entities.rs,lib.rs}; crates/store/tests/entities.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.4 Store history batches and retention
+
+**Description:** Store history batches and retention, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Persist history in one transaction per batch; read-only history survives reopen.
+- [ ] Test configurable 30-day retention boundaries and failed-write reporting without silent data loss.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.3. **Files likely touched:** crates/store/src/{history.rs,writer.rs,lib.rs}; crates/store/tests/history.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint M: Store
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.5 Gravity contract
+
+**Description:** Gravity contract, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Specify IDNA hosts/plain/ABP-subset parsing, bounds and existing local-file compatibility.
+- [ ] Specify conditional downloads, last-good copies, time/body/redirect limits and atomic publication.
+
+**Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
+
+**Dependencies:** M4.1. **Files likely touched:** SPEC-gravity.md; SPEC-daemon.md; SPEC-blocklist.md.
+
+**Estimated scope:** S (docs only).
+
+### - [ ] M4.6 Gravity parsers
+
+**Description:** Gravity parsers, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Parse hosts (multiple names), plain domains and only ||d^ / @@||d^; normalize IDNA/case/trailing dots.
+- [ ] Deduplicate preserving semantics; test malformed/oversized names, comments and rejected ABP syntax.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.5. **Files likely touched:** crates/gravity/{Cargo.toml,src/lib.rs,src/parse.rs,tests/parse.rs}; Cargo.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.7 Conditional adlist downloads
+
+**Description:** Conditional adlist downloads, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Use rustls/ring with ETag/If-Modified-Since; 304 reuses a valid local copy.
+- [ ] Loopback tests cover 200/304/status/partial/oversize failures and bounded requests preserving last-good data.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.3, M4.5. **Files likely touched:** crates/gravity/src/{download.rs,lib.rs}; crates/gravity/tests/download.rs; Cargo.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.8 Compile and publish gravity candidates
+
+**Description:** Compile and publish gravity candidates, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Compile enabled sources off-runtime with stable adlist IDs and allow/block membership.
+- [ ] Validate/map before atomic publication; failure preserves active snapshot and old mapped readers.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.6, M4.7. **Files likely touched:** crates/gravity/src/{compile.rs,lib.rs}; crates/gravity/tests/compile.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint N: Gravity
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.9 Query-log contract
+
+**Description:** Query-log contract, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Settle fixed-size event/sink contract without a pipeline/query-log dependency cycle.
+- [ ] Specify bounds for intake/ring/name/client tables/sketch/pending batches and flush/failure/shutdown behavior.
+
+**Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
+
+**Dependencies:** M4.1. **Files likely touched:** SPEC-query-log.md; SPEC-pipeline.md; ARCHITECTURE.md.
+
+**Estimated scope:** S (docs only).
+
+### - [ ] M4.10 Bounded intake, ring and interning
+
+**Description:** Bounded intake, ring and interning, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Non-blocking intake drops/counts overflow and does not allocate on blocked/local/cache-hit paths.
+- [ ] Unique-name/client churn stays within byte/entry caps; ring/pending references prevent premature ID reuse.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.9. **Files likely touched:** crates/query-log/{Cargo.toml,src/lib.rs,src/ring.rs,tests/ring.rs}; Cargo.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.11 Counters and top-N sketch
+
+**Description:** Counters and top-N sketch, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Count total/blocked/cached/local/forwarded/failures/drops consistently through ring wraps.
+- [ ] Bound approximate top-domain/client memory; deterministic ranking tests and no unbounded exact-name map.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.10. **Files likely touched:** crates/query-log/src/{stats.rs,lib.rs}; crates/query-log/tests/stats.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.12 Batched query persistence and drain
+
+**Description:** Batched query persistence and drain, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Flush through store batches every configured interval (default 60 seconds); default retention 30 days.
+- [ ] Backpressure/failure stays bounded and observable; final drain persists history proven across restart.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.4, M4.10. **Files likely touched:** crates/query-log/src/{flush.rs,lib.rs}; crates/query-log/tests/flush.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint O: Query log
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.13 Policy groups, local records and routes contract
+
+**Description:** Policy groups, local records and routes contract, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Specify A5 group-scoped manual rules, A8 local CNAME, source-IP client identity and default/network precedence.
+- [ ] Specify local A/AAAA/PTR/CNAME precedence and bounds, pi.hole/hostname, routes and cache/coalescing isolation.
+
+**Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
+
+**Dependencies:** M4.1. **Files likely touched:** SPEC-policy.md; SPEC-pipeline.md; SPEC-cache.md; SPEC-daemon.md; ARCHITECTURE.md.
+
+**Estimated scope:** S (docs only).
+
+### - [ ] M4.14 Client groups and adlist masks
+
+**Description:** Client groups and adlist masks, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Exact IP wins over longest-prefix network; unknown clients use default; reject conflicts.
+- [ ] Intersect client groups with enabled adlists/antigravity without allocations or decision-order regressions.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.3, M4.13. **Files likely touched:** crates/policy/src/{groups.rs,build.rs,snapshot.rs}; crates/policy/tests/groups.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.15 Group-scoped manual rules
+
+**Description:** Group-scoped manual rules, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Scope exact/regex allow/deny by client groups, preserving SPEC precedence and regex order.
+- [ ] Test cross-client isolation and explicit default-group mapping of existing unscoped config.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.14. **Files likely touched:** crates/policy/src/{build.rs,snapshot.rs,regex.rs}; crates/policy/tests/groups.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint P: Client policy
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.16 Local-answer wire synthesis
+
+**Description:** Local-answer wire synthesis, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Write bounded caller-buffer A/AAAA/PTR/CNAME answers with correct flags, TTL, question and EDNS.
+- [ ] Independent hickory parsing proves QTYPE/NODATA/case/family behavior; no input panic or unchecked indexing.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.13. **Files likely touched:** crates/dns-wire/src/{local.rs,lib.rs}; crates/dns-wire/tests/local.rs; SPEC-dns-wire.md.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.17 Local record policy
+
+**Description:** Local record policy, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Return local A/AAAA/PTR and bounded CNAME chains after documented policy checks; reject cycles/conflicts.
+- [ ] Test pi.hole/configured hostname, wrong-type/unknown behavior and allocation-free lookup.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.14, M4.16. **Files likely touched:** crates/policy/src/{local.rs,build.rs,snapshot.rs}; crates/policy/tests/local.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.18 Conditional forwarding and route isolation
+
+**Description:** Conditional forwarding and route isolation, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Select most-specific configured domain/reverse-zone route and pass RouteId instead of always DEFAULT.
+- [ ] Identical-question/different-route tests prove cache/coalescing isolation and no unintended resolver fallback.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.13. **Files likely touched:** policy routes; upstream resolver; pipeline; route tests (split before exceeding five files).
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.19 CNAME reply walking and cache metadata
+
+**Description:** CNAME reply walking and cache metadata, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Bounds-check CNAME owner/target relations, compression, RDATA and chain limits.
+- [ ] Store byte-accounted metadata; test malformed/looping/deep/unrelated chains without hit-path allocations.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.13. **Files likely touched:** dns-wire {rr.rs,reply.rs}; cache cache.rs; reply/cache tests.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.20 Pipeline local answers and CNAME inspection
+
+**Description:** Pipeline local answers and CNAME inspection, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Synthesize local replies; inspect relevant forwarded/cached chains with current client rules/allow overrides.
+- [ ] Test blocked EDE/status, cross-client cache safety and zero allocations with real event intake.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.15, M4.17, M4.18, M4.19. **Files likely touched:** crates/pipeline/src/{pipeline.rs,event.rs}; crates/pipeline/tests/{pipeline.rs,alloc.rs}.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint Q: Local/routed/CNAME answers
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.21 Rate-limit contract
+
+**Description:** Rate-limit contract, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Specify shared UDP/TCP source-IP accounting: 1000 queries/60 s, REFUSED and no query-log event.
+- [ ] Specify monotonic fixed-window threshold/full-under-limit-window recovery and bounded safe overflow.
+
+**Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
+
+**Dependencies:** M4.1. **Files likely touched:** SPEC-dns-server.md; SPEC-daemon.md; SPEC-pipeline.md.
+
+**Estimated scope:** S (docs only).
+
+### - [ ] M4.22 Bounded rate-limit state machine
+
+**Description:** Bounded rate-limit state machine, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Injected-clock tests prove exact threshold/window boundary and full-interval recovery.
+- [ ] Share protocol state per IP; test IPv4/IPv6 independence and source-churn cap without limiter bypass.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.21. **Files likely touched:** crates/dns-server/src/{rate.rs,lib.rs}; crates/dns-server/tests/rate.rs.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.23 UDP/TCP rate-limit admission
+
+**Description:** UDP/TCP rate-limit admission, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Enforce after ACL and before handler across listeners/protocols; over-limit gets valid REFUSED.
+- [ ] Socket tests prove no handler/log invocation; preserve existing ACL assertions and security defaults.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.22. **Files likely touched:** crates/dns-server/src/{admit.rs,udp.rs,tcp.rs}; rate tests; fenrir config.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint R: Rate limiting
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.24 Daemon managed-state bootstrap
+
+**Description:** Daemon managed-state bootstrap, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Open storage/load managed state off-runtime; document non-destructive idempotent TOML/local-list seeding.
+- [ ] Build full snapshot/routes before serving; restart preserves managed entities rather than overwriting them.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.3, M4.15, M4.17, M4.18. **Files likely touched:** fenrir {config.rs,daemon.rs,blocking.rs}; tests/managed.rs; SPEC-daemon.md.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.25 Daemon gravity update and hot swap
+
+**Description:** Daemon gravity update and hot swap, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Expose pre-M5 offline update and scheduled in-process updates with bounded compile concurrency.
+- [ ] Continuous loopback load during swaps has zero failed queries; failures retain prior policy.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.8, M4.24. **Files likely touched:** fenrir {main.rs,daemon.rs,gravity.rs}; tests/gravity.rs; deploy/fenrir.dev.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.26 Daemon query-log lifecycle
+
+**Description:** Daemon query-log lifecycle, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Wire real bounded sink/stats/flush/retention through startup and serving.
+- [ ] SIGINT/SIGTERM drain logs/join writer; subprocess restart proves durability, rate-limit exclusion and drop visibility.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.12, M4.20, M4.24. **Files likely touched:** fenrir {daemon.rs,config.rs,main.rs}; tests/history.rs; deploy/fenrir.dev.toml.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint S: Daemon integration
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review.
+
+### - [ ] M4.27 M4 end-to-end parity regressions
+
+**Description:** M4 end-to-end parity regressions, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Prove per-client lists/manual scopes/default/allow precedence, local records and conditional forwarding.
+- [ ] Loopback/fakes prove CNAME cache/swap/client parity, durable history, retention, no logged limits and live updates.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.23, M4.25, M4.26. **Files likely touched:** crates/fenrir/tests/{groups.rs,local.rs,routes.rs,cname.rs,history.rs}.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] M4.28 M4 runtime demo, benchmarks and closeout
+
+**Description:** M4 runtime demo, benchmarks and closeout, within the M4 module contracts.
+
+**Acceptance criteria:**
+- [ ] Opt-in real-adlist demo records source/time, per-client blocking and history after restart; cap external DNS load.
+- [ ] Record Mac/Linux gates/measurements, allocation checks, static musl build/size and 10-minute wire fuzz runs; stop at M4, Pi deferred.
+
+**Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
+
+**Dependencies:** M4.27. **Files likely touched:** bench/results/*-M4.md; bench/; tasks/plan.md; tasks/todo.md; decision-log.md.
+
+**Estimated scope:** M; split before coding if necessary.
+
+### - [ ] Checkpoint T: M4 complete
+- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [ ] Checkpoint commits ready for review. M4 demo passes; physical-Pi results explicitly deferred.
