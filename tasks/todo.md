@@ -1847,19 +1847,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.9 Query-log contract
+### - [x] M4.9 Query-log contract
 
 **Description:** Query-log contract, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Settle fixed-size event/sink contract without a pipeline/query-log dependency cycle.
-- [ ] Specify bounds for intake/ring/name/client tables/sketch/pending batches and flush/failure/shutdown behavior.
+- [x] Settle fixed-size event/sink contract without a pipeline/query-log dependency cycle.
+- [x] Specify bounds for intake/ring/name/client tables/sketch/pending batches and flush/failure/shutdown behavior.
 
 **Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
 
 **Dependencies:** M4.1. **Files likely touched:** SPEC-query-log.md; SPEC-pipeline.md; ARCHITECTURE.md.
 
 **Estimated scope:** S (docs only).
+
+**Evidence:** Contract cross-checked against runtime ownership, fixed-size events, A6, store batch API and no-block/no-allocation requirements.
 
 ### - [ ] M4.10 Bounded intake, ring and interning
 
