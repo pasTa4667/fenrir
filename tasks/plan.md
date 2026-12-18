@@ -415,7 +415,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M2.
 blocked and cache-hit paths make zero allocations → push.
 
 **Phase L: Numbers**
-- [ ] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
+- [x] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
 - [ ] M3.8 `bench/` harness: query files, dnsperf script, cache-hit micro-bench, Mac run
 - [ ] M3.9 Cross-compile (zigbuild) + Pi deploy script + first Pi run + `bench/results/<date>-M3.md` ⚠ needs the Pi
 

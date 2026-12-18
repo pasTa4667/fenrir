@@ -15,7 +15,7 @@ passes `now`, so every TTL rule is a unit test.
 |---|---|
 | M3.3 | crate, positive entries, byte budget, LRU, TTL math, stats |
 | M3.4 | negative entries (RFC 2308), the "never cached" rules |
-| M3.7 | the eviction choice (LRU / SIEVE / S3-FIFO) from the bench |
+| M3.7 | the eviction choice from the bench: SIEVE replaces LRU (§6) |
 
 Invariants:
 - Single-threaded (ADR-001): `&mut self`, used through the pipeline's `RefCell`, never borrowed
@@ -127,15 +127,26 @@ The cache also checks that `reply`'s question is `key`'s (name ignoring case, ty
 `response_matches`), else `Malformed`. The transport already matched it (SPEC-upstream §3),
 but a wrong entry would be served to every later asker, so the cache doesn't rely on it.
 
-## 6. Eviction (M3.3: LRU; M3.7 decides)
+## 6. Eviction: SIEVE (M3.3 built LRU; M3.7 measured and chose)
 
-Entries live in a slab (`Vec<Slot>` + free list) linked into one doubly-linked list by index;
+Entries live in a slab (`Vec<Option<Slot>>` + free list) linked in insertion order by index;
 a `HashMap<QueryKey, u32>` (std SipHash with a random key: names come from clients) finds them.
-- **LRU:** a hit or insert moves the entry to the head; eviction takes the tail. Expired
-  entries are not searched for: they leave on their next `get` or when they reach the tail.
 
-M3.7 benchmarks LRU against SIEVE and S3-FIFO (hit ratio on Zipf traces with one-hit wonders
-and a scan, plus the cost per operation) and records the choice here.
+**SIEVE** (Zhang et al., NSDI '24): a hit sets the entry's `visited` bit; an insert goes to the
+head. To evict, the *hand* walks from where it stopped (initially the tail, the oldest entry)
+toward newer entries, wrapping to the tail, clearing each `visited` bit it passes, and evicts
+the first entry whose bit was already clear. The hand stays there for the next eviction. An
+entry the hand is on when it's removed for another reason (expiry, replacement) moves the hand
+to the next newer entry. Expired entries aren't searched for: they leave on their next `get`
+or when the hand reaches them.
+
+Why (`bench/results/2026-12-18-M3.md`): on Zipf traces with one-hit wonders and a scan, SIEVE's
+hit ratio is 6–9 points above LRU's and within 1.3 of S3-FIFO's, at the lowest cost per request
+(16.9 ms vs LRU 22.9 ms vs S3-FIFO 27.7 ms for 400k requests). S3-FIFO's small gain doesn't pay
+for its three queues and ghost table.
+
+`contains(&key) -> bool` (M3.7) checks for an entry without counting a hit or setting its bit
+(tests, M5 stats).
 
 ## 7. Tests
 
@@ -143,7 +154,7 @@ and a scan, plus the cost per operation) and records the choice here.
   - hit/miss; a hit's bytes equal the reply except aged TTLs; `out` cleared first;
   - aging: 0 s, 1 s, `lifetime − 1` s, `lifetime` s (expired, removed); `min(orig, lifetime)`
     with a clamped `max_ttl`; a top-bit TTL;
-  - budget: never exceeded over a random insert sequence; LRU order; `TooLarge`; capacity 0;
+  - budget: never exceeded over a random insert sequence; SIEVE order; `TooLarge`; capacity 0;
   - replacing a key; DO and CD give separate entries (ADR-008);
   - every row of §5 (M3.4).
 - Allocation: `crates/pipeline/tests/alloc.rs` (M3.6).

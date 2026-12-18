@@ -176,8 +176,9 @@ fn do_and_cd_get_their_own_entries() {
 }
 
 #[test]
-fn least_recently_used_goes_first() {
+fn sieve_evicts_in_insertion_order_but_spares_visited_entries() {
     let t0 = Instant::now();
+    let name = |n: &str| format!("{n}.example");
     let r = |n: &str| reply(&format!("{n}.example."), &[300]);
     // Measure one entry's cost, then size the cache for exactly 8 of them (the per-entry cap
     // is capacity / 8).
@@ -185,20 +186,30 @@ fn least_recently_used_goes_first() {
     probe.insert(&key("a.example"), &r("a"), t0).unwrap();
     let cost = probe.bytes();
     let mut c = cache(cost * 8);
-    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    for n in names {
-        c.insert(&key(&format!("{n}.example")), &r(n), t0).unwrap();
+    for n in ["a", "b", "c", "d", "e", "f", "g", "h"] {
+        c.insert(&key(&name(n)), &r(n), t0).unwrap();
     }
-    assert_eq!(c.len(), 8);
     let mut out = Vec::new();
-    // Touch "a": "b" is now the least recently used.
+    // "a" and "c" were asked for: the hand clears their bits and evicts "b", then "d".
     assert!(c.get(&key("a.example"), t0, &mut out));
-    c.insert(&key("i.example"), &r("i"), t0).unwrap();
-    assert!(!c.get(&key("b.example"), t0, &mut out));
-    for n in ["a", "c", "i"] {
-        assert!(c.get(&key(&format!("{n}.example")), t0, &mut out), "{n}");
+    assert!(c.get(&key("c.example"), t0, &mut out));
+    for n in ["i", "j"] {
+        c.insert(&key(&name(n)), &r(n), t0).unwrap();
     }
-    assert_eq!(c.stats().evicted, 1);
+    let present = |c: &Cache| {
+        let names = [
+            "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n",
+        ];
+        let held = names.into_iter().filter(|n| c.contains(&key(&name(n))));
+        held.collect::<Vec<_>>()
+    };
+    assert_eq!(present(&c), ["a", "c", "e", "f", "g", "h", "i", "j"]);
+    // The hand moves on from "e"; "a" and "c" stay behind it, while newer entries go.
+    for n in ["k", "l", "m", "n"] {
+        c.insert(&key(&name(n)), &r(n), t0).unwrap();
+    }
+    assert_eq!(present(&c), ["a", "c", "i", "j", "k", "l", "m", "n"]);
+    assert_eq!(c.stats().evicted, 6);
     assert!(c.bytes() <= cost * 8);
 }
 

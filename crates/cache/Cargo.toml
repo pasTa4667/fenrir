@@ -12,8 +12,13 @@ fenrir-dns-wire.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+criterion.workspace = true
 hickory-proto.workspace = true
 proptest.workspace = true
+
+[[bench]]
+name = "eviction"
+harness = false
 
 [lints]
 workspace = true

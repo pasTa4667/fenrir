@@ -33,8 +33,8 @@ written in place, then the pipeline's usual ID/case/OPT fix-up. The bytes are fo
 insert, by one bounded walk in dns-wire (`walk_reply`).
 
 The **whole message** is the unit: it expires when its shortest TTL does. The budget is in
-**bytes**, counting the key, the bookkeeping and the bytes. Eviction starts as LRU; the M3.7
-bench decides between LRU, SIEVE and S3-FIFO.
+**bytes**, counting the key, the bookkeeping and the bytes. Eviction started as LRU; the M3.7
+bench measured LRU, SIEVE and S3-FIFO, and the cache now uses **SIEVE** (SPEC-cache §6).
 
 ## Alternatives considered
 

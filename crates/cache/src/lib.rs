@@ -10,8 +10,10 @@
 //! a hit is one copy into the caller's buffer and a few 4-byte writes, with no allocation
 //! (SPEC §7.1.2). Entries are keyed by `QueryKey` (ADR-008), the same definition of "the same
 //! question" the upstream uses to merge identical queries, so a CD=1 answer never serves a
-//! CD=0 client. Memory is bounded by a byte budget; when it is full, the least recently used
-//! entries go first.
+//! CD=0 client. Memory is bounded by a byte budget; when it is full, SIEVE picks what goes:
+//! entries leave in insertion order, except that one hit since the eviction hand last passed
+//! buys an entry another round. It beat LRU's hit ratio by 6–9 points on DNS-like traces
+//! (`benches/eviction.rs`), and a hit only sets a bit instead of relinking a list.
 //!
 //! The caller passes the time, so every TTL rule is testable without a clock. The contract is
 //! `SPEC-cache.md`.

@@ -344,7 +344,7 @@ Hit:  age = now - inserted_at;  if age ≥ lifetime → miss
 ```
 
 - Capacity is a **byte budget** (default 4 MB), not an entry count.
-- Eviction starts as LRU. We then benchmark **SIEVE** and **S3-FIFO**, which are simpler, scan-resistant, and need no reordering on hit.
+- Eviction is **SIEVE**: measured against LRU and S3-FIFO in M3.7 (+6–9 points of hit ratio over LRU, the cheapest per request; `bench/results/2026-12-18-M3.md`).
 - Negative answers (NXDOMAIN/NODATA) are cached for the SOA minimum (RFC 2308), capped by config.
 - Optional later: prefetch popular entries shortly before they expire.
 

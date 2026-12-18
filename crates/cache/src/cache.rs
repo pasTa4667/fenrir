@@ -60,12 +60,16 @@ struct Entry {
     cost: usize,
 }
 
-/// A slab slot: the entry, its key (to remove it from the map on eviction), and its place in
-/// the recency list.
+/// A slab slot: the entry, its key (to remove it from the map on eviction), its SIEVE bit,
+/// and its place in the insertion-order list.
 struct Slot {
     key: QueryKey,
     entry: Entry,
+    /// Set by a hit; the eviction hand clears it and passes over the entry once.
+    visited: bool,
+    /// Toward the head (newer).
     prev: u32,
+    /// Toward the tail (older).
     next: u32,
 }
 
@@ -79,10 +83,12 @@ pub struct Cache {
     map: HashMap<QueryKey, u32>,
     slots: Vec<Option<Slot>>,
     free: Vec<u32>,
-    /// Most recently used.
+    /// Newest entry.
     head: u32,
-    /// Least recently used: evicted first.
+    /// Oldest entry.
     tail: u32,
+    /// SIEVE's hand: the next entry eviction looks at; `NIL` starts at the tail.
+    hand: u32,
     bytes: usize,
     stats: CacheStats,
     /// Reused for `walk_reply`'s offsets.
@@ -110,6 +116,7 @@ impl Cache {
             free: Vec::new(),
             head: NIL,
             tail: NIL,
+            hand: NIL,
             bytes: 0,
             stats: CacheStats::default(),
             scratch: Vec::new(),
@@ -148,14 +155,15 @@ impl Cache {
                 *field = (orig.min(entry.lifetime) - age).to_be_bytes();
             }
         }
-        self.unlink(idx);
-        self.push_front(idx);
+        if let Some(slot) = self.slot_mut(idx) {
+            slot.visited = true;
+        }
         self.stats.hits += 1;
         true
     }
 
     /// Stores `reply`, the upstream's answer to `key`, if SPEC-cache §5 allows it, replacing
-    /// any entry for `key`. Evicts least recently used entries until it fits.
+    /// any entry for `key`. Evicts entries (SIEVE, SPEC-cache §6) until it fits.
     pub fn insert(&mut self, key: &QueryKey, reply: &[u8], now: Instant) -> Result<(), Skip> {
         let result = self.try_insert(key, reply, now);
         if result.is_err() {
@@ -182,8 +190,7 @@ impl Cache {
             self.remove(old);
         }
         while self.bytes + cost > self.options.capacity && self.tail != NIL {
-            self.remove(self.tail);
-            self.stats.evicted += 1;
+            self.evict_one();
         }
         let slot = Slot {
             key: key.clone(),
@@ -194,6 +201,7 @@ impl Cache {
                 ttl_offsets: self.scratch.as_slice().into(),
                 cost,
             },
+            visited: false,
             prev: NIL,
             next: NIL,
         };
@@ -223,6 +231,12 @@ impl Cache {
         self.stats
     }
 
+    /// Whether an entry for `key` is stored (expired or not). Unlike [`get`](Self::get), it
+    /// changes nothing: no hit is recorded.
+    pub fn contains(&self, key: &QueryKey) -> bool {
+        self.map.contains_key(key)
+    }
+
     /// Number of entries, expired ones included until they are noticed.
     pub fn len(&self) -> usize {
         self.map.len()
@@ -246,8 +260,42 @@ impl Cache {
         self.slots.get_mut(idx as usize).and_then(Option::as_mut)
     }
 
+    /// SIEVE (Zhang et al., NSDI '24): from the hand toward newer entries, wrapping to the
+    /// tail, clear each visited bit until an unvisited entry is found, and evict it. The hand
+    /// stays where it stopped. Measured against LRU and S3-FIFO in `benches/eviction.rs`.
+    fn evict_one(&mut self) {
+        // The hand is `NIL` or a live entry (`remove` moves it off an entry it removes); the
+        // tail is live whenever the cache isn't empty, so an entry is always evicted.
+        let mut idx = if self.slot(self.hand).is_some() {
+            self.hand
+        } else {
+            self.tail
+        };
+        // Each pass clears a bit, so this ends within two rounds of the list.
+        while let Some(slot) = self.slot_mut(idx) {
+            if !slot.visited {
+                break;
+            }
+            slot.visited = false;
+            idx = if slot.prev == NIL {
+                self.tail
+            } else {
+                slot.prev
+            };
+        }
+        if self.slot(idx).is_some() {
+            // `remove` moves the hand on to the next newer entry.
+            self.hand = idx;
+            self.remove(idx);
+            self.stats.evicted += 1;
+        }
+    }
+
     /// Removes the entry at `idx` from the list, the map and the slab.
     fn remove(&mut self, idx: u32) {
+        if self.hand == idx {
+            self.hand = self.slot(idx).map_or(NIL, |s| s.prev);
+        }
         self.unlink(idx);
         if let Some(slot) = self.slots.get_mut(idx as usize).and_then(Option::take) {
             self.map.remove(&slot.key);
@@ -256,7 +304,7 @@ impl Cache {
         }
     }
 
-    /// Takes `idx` out of the recency list.
+    /// Takes `idx` out of the list.
     fn unlink(&mut self, idx: u32) {
         let Some((prev, next)) = self.slot(idx).map(|s| (s.prev, s.next)) else {
             return;
@@ -271,7 +319,7 @@ impl Cache {
         }
     }
 
-    /// Makes `idx` the most recently used.
+    /// Makes `idx` the newest entry.
     fn push_front(&mut self, idx: u32) {
         let old_head = self.head;
         if let Some(s) = self.slot_mut(idx) {

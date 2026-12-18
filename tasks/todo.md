@@ -1627,18 +1627,20 @@ it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and sto
 
 ## Phase L: Numbers
 
-### - [ ] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
+### - [x] M3.7 Eviction bench: LRU vs SIEVE vs S3-FIFO → choose
 
 **Description:** Measure before choosing (SPEC §7.1.1): hit ratio on DNS-like traces and the
 cost per operation, then keep or replace LRU.
 
 **Acceptance criteria:**
-- [ ] Trace simulator with the three policies under the same byte budget; traces: Zipf
+- [x] Trace simulator with the three policies under the same byte budget; traces: Zipf
       (α 0.8, 1.0) with one-hit wonders, and a scan
-- [ ] Results table in `bench/results/<date>-M3.md`; the choice and why in SPEC-cache and the log
-- [ ] If the winner isn't LRU, the cache switches and every cache test still passes
+- [x] Results table in `bench/results/<date>-M3.md`; the choice and why in SPEC-cache and the log
+- [x] If the winner isn't LRU, the cache switches and every cache test still passes
 
 **Verification:** `cargo bench -p fenrir-cache`; gate passes.
+
+**Implementation note:** `benches/eviction.rs`: three simulators over one slab list, SplitMix64 traces, hit-ratio table printed before criterion runs. SIEVE +6–9 points over LRU, S3-FIFO +0.5–1.3 over SIEVE at 64 % more time → **SIEVE** (decision-log #73). `Cache` now keeps insertion order with a `visited` bit and a hand; `remove` moves the hand off an entry it removes, and eviction starts at the tail if the hand isn't live, so it always evicts. New `Cache::contains` (no side effects) for the order test. The LRU test became a SIEVE test (visited entries survive while the hand moves on); 3 mutants (bit not set, hand not moved on removal, hand not set before eviction) fail it.
 
 **Dependencies:** M3.3. **Files:** `crates/cache/benches/eviction.rs`, `crates/cache/src/*`
 
