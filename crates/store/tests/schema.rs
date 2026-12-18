@@ -2,16 +2,16 @@ use fenrir_store::{Database, Error};
 use rusqlite::Connection;
 use std::{fs, path::PathBuf};
 
-fn dir(tag: &str) -> PathBuf {
+fn dir(tag: &str) -> std::io::Result<PathBuf> {
     let dir = std::env::temp_dir().join(format!("fenrir-store-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    dir
+    fs::create_dir_all(&dir)?;
+    Ok(dir)
 }
 
 #[test]
 fn fresh_reopen_readonly_and_constraints() {
-    let dir = dir("schema");
+    let dir = dir("schema").unwrap();
     for _ in 0..2 {
         let db = Database::open(&dir).unwrap();
         assert_eq!(
@@ -45,7 +45,7 @@ fn refuses_future_unversioned_and_incomplete_schema() {
         ("unversioned", "CREATE TABLE mine(a);", false),
         ("incomplete", "PRAGMA user_version=1;", false),
     ] {
-        let dir = dir(tag);
+        let dir = dir(tag).unwrap();
         Connection::open(dir.join("fenrir.db"))
             .unwrap()
             .execute_batch(sql)
@@ -65,7 +65,7 @@ fn refuses_future_unversioned_and_incomplete_schema() {
 
 #[test]
 fn corrupt_database_and_io_errors_are_reported() {
-    let dir = dir("corrupt");
+    let dir = dir("corrupt").unwrap();
     fs::write(dir.join("fenrir.db"), b"not sqlite").unwrap();
     assert!(matches!(Database::open(&dir), Err(Error::Sql(_))));
     assert!(matches!(
