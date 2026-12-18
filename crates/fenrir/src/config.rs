@@ -27,6 +27,35 @@ pub struct Config {
     pub blocking: BlockingConfig,
     /// `[cache]`: the response cache (SPEC-daemon §11).
     pub cache: CacheConfig,
+    /// Production query-log and gravity lifecycle settings.
+    pub maintenance: MaintenanceConfig,
+}
+
+/// Production lifecycle intervals and bounded history retention.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct MaintenanceConfig {
+    /// Built-in local hostname (besides pi.hole).
+    pub hostname: String,
+    /// Seconds between serialized gravity updates.
+    pub gravity_interval_secs: u64,
+    /// Seconds between history transactions.
+    pub flush_interval_secs: u64,
+    /// History retention in days.
+    pub retention_days: u32,
+    /// Recent ring and pending event capacities.
+    pub query_ring: usize,
+}
+impl Default for MaintenanceConfig {
+    fn default() -> Self {
+        Self {
+            hostname: "fenrir".into(),
+            gravity_interval_secs: 86400,
+            flush_interval_secs: 60,
+            retention_days: 30,
+            query_ring: 100000,
+        }
+    }
 }
 
 /// `[cache]` (SPEC-cache §2).
@@ -394,6 +423,15 @@ impl Config {
 
     fn validate(&self) -> anyhow::Result<()> {
         let (s, u) = (&self.server, &self.upstream);
+        let m = &self.maintenance;
+        ensure!(
+            (1..=31_536_000).contains(&m.gravity_interval_secs)
+                && (1..=86400).contains(&m.flush_interval_secs)
+                && (1..=3650).contains(&m.retention_days)
+                && (1..=1_000_000).contains(&m.query_ring),
+            "invalid maintenance bounds"
+        );
+        fenrir_dns_wire::NameBuf::from_text(&m.hostname).context("invalid maintenance.hostname")?;
         fenrir_dns_server::RateLimit::new(fenrir_dns_server::RateOptions {
             count: s.rate_count,
             interval: Duration::from_secs(s.rate_interval_secs),

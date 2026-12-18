@@ -10,6 +10,8 @@
 mod blocking;
 pub mod config;
 mod daemon;
+mod service;
+pub use service::serve;
 mod gravity;
 mod lists;
 mod managed;
@@ -18,4 +20,4 @@ pub use managed::{ManagedStartup, managed_policy, open_managed};
 
 pub use blocking::build_policy;
 pub use config::Config;
-pub use daemon::{Daemon, Resolver, UpstreamTransport, serve};
+pub use daemon::{Daemon, Resolver, UpstreamTransport};

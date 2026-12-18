@@ -521,7 +521,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.23 UDP/TCP rate-limit admission
 - [x] M4.24 Daemon managed-state bootstrap
 - [x] M4.25 Daemon gravity update and hot swap
-- [ ] M4.26 Daemon query-log lifecycle
+- [x] M4.26 Daemon query-log lifecycle
 - [ ] M4.27 M4 end-to-end parity regressions
 - [ ] M4.28 M4 runtime demo, benchmarks and closeout
 

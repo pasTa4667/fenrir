@@ -2135,13 +2135,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing update_gravity; GREEN 100 loopback UDP queries succeed across update, new rules become visible, invalid source preserves active policy. Full gate passes.
 
-### - [ ] M4.26 Daemon query-log lifecycle
+### - [x] M4.26 Daemon query-log lifecycle
 
 **Description:** Daemon query-log lifecycle, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Wire real bounded sink/stats/flush/retention through startup and serving.
-- [ ] SIGINT/SIGTERM drain logs/join writer; subprocess restart proves durability, rate-limit exclusion and drop visibility.
+- [x] Wire real bounded sink/stats/flush/retention through startup and serving.
+- [x] SIGINT/SIGTERM drain logs/join writer; subprocess restart proves durability, rate-limit exclusion and drop visibility.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -2149,9 +2149,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint S: Daemon integration
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED production subprocess ignores configured rate_count; GREEN two actual serve/SIGTERM/restart cycles prove final history flush, preserved managed state and no rate-limit log rows. Full gate passes.
+
+### - [x] Checkpoint S: Daemon integration
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.27 M4 end-to-end parity regressions
 
