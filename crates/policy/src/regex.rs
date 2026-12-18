@@ -59,11 +59,18 @@ impl RegexList {
     }
 
     /// The index of the first pattern (in list order) that matches `name`.
-    pub(crate) fn first_match(&self, name: &str) -> Option<u32> {
+    pub(crate) fn first_match(&self, name: &str, groups: u64, masks: &[u64]) -> Option<u32> {
         if !self.set.is_match(name) {
             return None;
         }
-        let index = self.each.iter().position(|r| r.is_match(name))?;
+        let index = self
+            .each
+            .iter()
+            .enumerate()
+            .find(|(i, r)| {
+                masks.get(*i).is_some_and(|mask| mask & groups != 0) && r.is_match(name)
+            })?
+            .0;
         u32::try_from(index).ok()
     }
 }

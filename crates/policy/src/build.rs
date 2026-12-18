@@ -1,7 +1,7 @@
 //! Building a [`PolicySnapshot`] and checking every entry once, off the hot path
 //! (SPEC-policy §6).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use fenrir_blocklist::{AdlistSet, Blocklist};
@@ -68,10 +68,12 @@ pub enum PolicyError {
 pub struct PolicyBuilder {
     enabled: bool,
     groups: Option<crate::ClientGroups>,
-    exact_allow: HashSet<Box<str>>,
-    exact_deny: HashSet<Box<str>>,
+    exact_allow: HashMap<Box<str>, u64>,
+    exact_deny: HashMap<Box<str>, u64>,
     regex_allow: Vec<String>,
     regex_deny: Vec<String>,
+    regex_allow_groups: Vec<u64>,
+    regex_deny_groups: Vec<u64>,
     gravity: Option<(Arc<Blocklist>, AdlistSet, AdlistSet)>,
     special: SpecialDomains,
     reply: ReplySettings,
@@ -82,10 +84,12 @@ impl Default for PolicyBuilder {
         Self {
             enabled: true,
             groups: None,
-            exact_allow: HashSet::new(),
-            exact_deny: HashSet::new(),
+            exact_allow: HashMap::new(),
+            exact_deny: HashMap::new(),
             regex_allow: Vec::new(),
             regex_deny: Vec::new(),
+            regex_allow_groups: Vec::new(),
+            regex_deny_groups: Vec::new(),
             gravity: None,
             special: SpecialDomains::default(),
             reply: ReplySettings::default(),
@@ -120,14 +124,20 @@ impl PolicyBuilder {
     /// Adds a name to the exact allowlist (normalized: lowercase, no trailing dot).
     pub fn allow_exact(&mut self, name: &str) -> Result<&mut Self, PolicyError> {
         let name = normalize(name)?;
-        self.exact_allow.insert(name);
+        self.exact_allow
+            .entry(name)
+            .and_modify(|g| *g |= 1)
+            .or_insert(1);
         Ok(self)
     }
 
     /// Adds a name to the exact denylist (normalized: lowercase, no trailing dot).
     pub fn deny_exact(&mut self, name: &str) -> Result<&mut Self, PolicyError> {
         let name = normalize(name)?;
-        self.exact_deny.insert(name);
+        self.exact_deny
+            .entry(name)
+            .and_modify(|g| *g |= 1)
+            .or_insert(1);
         Ok(self)
     }
 
@@ -135,6 +145,7 @@ impl PolicyBuilder {
     pub fn allow_regex(&mut self, pattern: &str) -> Result<&mut Self, PolicyError> {
         check(pattern)?;
         self.regex_allow.push(pattern.to_owned());
+        self.regex_allow_groups.push(1);
         Ok(self)
     }
 
@@ -142,6 +153,7 @@ impl PolicyBuilder {
     pub fn deny_regex(&mut self, pattern: &str) -> Result<&mut Self, PolicyError> {
         check(pattern)?;
         self.regex_deny.push(pattern.to_owned());
+        self.regex_deny_groups.push(1);
         Ok(self)
     }
 
@@ -163,6 +175,38 @@ impl PolicyBuilder {
         self
     }
 
+    /// Add a store manual entry: exact allow/deny=0/1, regex allow/deny=2/3.
+    pub fn manual(&mut self, kind: u8, name: &str, groups: u64) -> Result<&mut Self, PolicyError> {
+        if groups >> 63 != 0 {
+            return Err(PolicyError::Config("invalid group bits"));
+        }
+        match kind {
+            0 | 1 => {
+                let name = normalize(name)?;
+                let map = if kind == 0 {
+                    &mut self.exact_allow
+                } else {
+                    &mut self.exact_deny
+                };
+                map.entry(name)
+                    .and_modify(|g| *g |= groups)
+                    .or_insert(groups);
+            }
+            2 | 3 => {
+                check(name)?;
+                let (patterns, masks) = if kind == 2 {
+                    (&mut self.regex_allow, &mut self.regex_allow_groups)
+                } else {
+                    (&mut self.regex_deny, &mut self.regex_deny_groups)
+                };
+                patterns.push(name.into());
+                masks.push(groups);
+            }
+            _ => return Err(PolicyError::Config("invalid manual rule kind")),
+        }
+        Ok(self)
+    }
+
     /// Builds the snapshot, compiling the regex lists.
     pub fn build(&self) -> Result<PolicySnapshot, PolicyError> {
         let (gravity, block_mask, allow_mask) = self.gravity.clone().unwrap_or_else(|| {
@@ -179,6 +223,8 @@ impl PolicyBuilder {
             exact_deny: self.exact_deny.clone(),
             regex_allow: RegexList::compile("allow", &self.regex_allow)?,
             regex_deny: RegexList::compile("deny", &self.regex_deny)?,
+            regex_allow_groups: self.regex_allow_groups.clone(),
+            regex_deny_groups: self.regex_deny_groups.clone(),
             gravity,
             block_mask,
             allow_mask,

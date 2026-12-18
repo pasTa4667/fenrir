@@ -3,6 +3,35 @@ use fenrir_dns_wire::NameBuf;
 use fenrir_policy::{BlockReason, ClientGroups, Decision, PolicyBuilder};
 use std::sync::Arc;
 #[test]
+fn manual_exact_and_regex_rules_are_scoped_without_changing_precedence() {
+    let mut groups = ClientGroups::new(3);
+    groups.client("10.0.0.1", 2).unwrap();
+    let mut b = PolicyBuilder::new();
+    b.client_groups(groups);
+    b.manual(1, "ads.test", 1).unwrap();
+    b.manual(2, "^ads", 2).unwrap();
+    b.manual(3, "tracker", 2).unwrap();
+    let s = b.build().unwrap();
+    let name = NameBuf::from_text("ads.test").unwrap();
+    assert_eq!(
+        s.decide("192.0.2.1".parse().unwrap(), &name, 1),
+        Decision::Block(BlockReason::ExactDeny)
+    );
+    assert!(matches!(
+        s.decide("10.0.0.1".parse().unwrap(), &name, 1),
+        Decision::Forward(_)
+    ));
+    let name = NameBuf::from_text("tracker.test").unwrap();
+    assert!(matches!(
+        s.decide("10.0.0.1".parse().unwrap(), &name, 1),
+        Decision::Block(BlockReason::RegexDeny(_))
+    ));
+    assert!(matches!(
+        s.decide("192.0.2.1".parse().unwrap(), &name, 1),
+        Decision::Forward(_)
+    ));
+}
+#[test]
 fn most_specific_client_and_adlist_groups() {
     let mut groups = ClientGroups::new(3);
     groups.client("10.0.0.0/8", 2).unwrap();

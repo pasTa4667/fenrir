@@ -1,6 +1,6 @@
 //! The immutable decision snapshot (SPEC-policy §2, §3).
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::Arc;
 
@@ -65,10 +65,12 @@ impl BlockReason {
 pub struct PolicySnapshot {
     pub(crate) enabled: bool,
     pub(crate) groups: Option<crate::ClientGroups>,
-    pub(crate) exact_allow: HashSet<Box<str>>,
-    pub(crate) exact_deny: HashSet<Box<str>>,
+    pub(crate) exact_allow: HashMap<Box<str>, u64>,
+    pub(crate) exact_deny: HashMap<Box<str>, u64>,
     pub(crate) regex_allow: RegexList,
     pub(crate) regex_deny: RegexList,
+    pub(crate) regex_allow_groups: Vec<u64>,
+    pub(crate) regex_deny_groups: Vec<u64>,
     /// Keeps the gravity file mapped for as long as any snapshot uses it.
     pub(crate) gravity: Arc<Blocklist>,
     /// Adlists of type block.
@@ -87,16 +89,28 @@ impl PolicySnapshot {
             return Decision::Forward(ForwardReason::Disabled);
         }
         let name = qname.as_str();
-        if self.exact_allow.contains(name) {
+        let groups = self.groups.as_ref().map_or(1, |g| g.groups(client));
+        if self
+            .exact_allow
+            .get(name)
+            .is_some_and(|mask| mask & groups != 0)
+        {
             return Decision::Forward(ForwardReason::ExactAllow);
         }
-        if let Some(i) = self.regex_allow.first_match(name) {
+        if let Some(i) = self
+            .regex_allow
+            .first_match(name, groups, &self.regex_allow_groups)
+        {
             return Decision::Forward(ForwardReason::RegexAllow(i));
         }
         if let Some(special) = self.special.matching(name, qtype) {
             return Decision::Block(BlockReason::Special(special));
         }
-        if self.exact_deny.contains(name) {
+        if self
+            .exact_deny
+            .get(name)
+            .is_some_and(|mask| mask & groups != 0)
+        {
             return Decision::Block(BlockReason::ExactDeny);
         }
         let bits = match &self.groups {
@@ -109,7 +123,10 @@ impl PolicySnapshot {
         if bits.intersects(&self.block_mask) {
             return Decision::Block(BlockReason::Gravity);
         }
-        if let Some(i) = self.regex_deny.first_match(name) {
+        if let Some(i) = self
+            .regex_deny
+            .first_match(name, groups, &self.regex_deny_groups)
+        {
             return Decision::Block(BlockReason::RegexDeny(i));
         }
         Decision::Forward(ForwardReason::NotListed)

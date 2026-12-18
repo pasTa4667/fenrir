@@ -1947,13 +1947,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing ClientGroups API; GREEN stable adlist IDs, host-over-network precedence, canonical duplicate rejection and default-group isolation; full gate passes.
 
-### - [ ] M4.15 Group-scoped manual rules
+### - [x] M4.15 Group-scoped manual rules
 
 **Description:** Group-scoped manual rules, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Scope exact/regex allow/deny by client groups, preserving SPEC precedence and regex order.
-- [ ] Test cross-client isolation and explicit default-group mapping of existing unscoped config.
+- [x] Scope exact/regex allow/deny by client groups, preserving SPEC precedence and regex order.
+- [x] Test cross-client isolation and explicit default-group mapping of existing unscoped config.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -1961,9 +1961,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint P: Client policy
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED missing scoped manual API; GREEN cross-client exact/regex/allow precedence and all existing policy tests. Full gate passes.
+
+### - [x] Checkpoint P: Client policy
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.16 Local-answer wire synthesis
 
