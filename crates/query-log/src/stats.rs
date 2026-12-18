@@ -44,6 +44,10 @@ pub struct Stats {
     pub total: u64,
     /// Unsuccessful batch writes (periodic failures keep one bounded retry copy).
     pub write_failures: u64,
+    /// Events dropped because bounded intern tables were pinned/full.
+    pub intern_dropped: u64,
+    /// Persistence copies dropped while the pending batch was full.
+    pub persistence_dropped: u64,
     /// Stable status-code totals (SPEC-query-log).
     pub statuses: [u64; 11],
     /// Approximate top domains, bounded to 128 retained names.
@@ -56,6 +60,8 @@ impl Default for Stats {
         Self {
             total: 0,
             write_failures: 0,
+            intern_dropped: 0,
+            persistence_dropped: 0,
             statuses: [0; 11],
             domains: HeavyHitters {
                 entries: Vec::with_capacity(128),

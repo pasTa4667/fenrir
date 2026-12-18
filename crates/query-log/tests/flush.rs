@@ -9,9 +9,13 @@ async fn final_drain_is_durable_and_failed_writer_is_reported() {
     let _ = std::fs::remove_dir_all(&dir);
     let writer = Writer::open(&dir, 2).unwrap();
     let handle = writer.handle();
-    let (sink, log) = Log::new(Limits::default()).unwrap();
+    let (sink, log) = Log::new(Limits {
+        pending: 1,
+        ..Limits::default()
+    })
+    .unwrap();
     let name = NameBuf::from_text("history.test").unwrap();
-    sink.record(&QueryEvent {
+    let event = QueryEvent {
         client: "127.0.0.1".parse().unwrap(),
         qname: &name,
         qtype: 1,
@@ -20,7 +24,9 @@ async fn final_drain_is_durable_and_failed_writer_is_reported() {
         rcode: 5,
         upstream: None,
         duration: std::time::Duration::ZERO,
-    });
+    };
+    sink.record(&event);
+    sink.record(&event);
     let stats = log
         .run(
             handle.clone(),
@@ -30,7 +36,8 @@ async fn final_drain_is_durable_and_failed_writer_is_reported() {
         )
         .await
         .unwrap();
-    assert_eq!(stats.total, 1);
+    assert_eq!(stats.total, 2);
+    assert_eq!(stats.persistence_dropped, 1);
     let rows = read_history(&Database::reader(&dir, true).unwrap(), 10).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].domain, "history.test");

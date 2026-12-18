@@ -59,8 +59,13 @@ fn production_shutdown_flushes_history_and_restart_preserves_state() {
         socket.recv(&mut reply).unwrap();
         assert_eq!(reply.get(3).unwrap() & 15, 5);
         assert!(
-            Command::new("kill")
-                .args(["-TERM", &process.0.id().to_string()])
+            Command::new("sh")
+                .args([
+                    "-c",
+                    "kill -TERM \"$1\"",
+                    "fenrir-test",
+                    &process.0.id().to_string()
+                ])
                 .status()
                 .unwrap()
                 .success()

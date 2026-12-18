@@ -142,10 +142,6 @@ pub struct Log {
     names: Table<Arc<str>>,
     clients: Table<IpAddr>,
     pub(crate) stats: crate::Stats,
-    /// Intern-table saturation drops (distinct from intake drops).
-    pub intern_dropped: u64,
-    /// Full pending-buffer drops (ring/counters still retain the event).
-    pub persistence_dropped: u64,
 }
 impl Log {
     /// Reject unreasonable bounds before allocating any queue.
@@ -181,8 +177,6 @@ impl Log {
                 names: Table::new(limits.names, limits.name_bytes),
                 clients: Table::new(limits.clients, usize::MAX),
                 stats: crate::Stats::default(),
-                intern_dropped: 0,
-                persistence_dropped: 0,
             },
         ))
     }
@@ -235,7 +229,7 @@ impl Log {
                 }
             };
             let Some(domain) = domain else {
-                self.intern_dropped += 1;
+                self.stats.intern_dropped += 1;
                 continue;
             };
             let client = loop {
@@ -248,7 +242,7 @@ impl Log {
             };
             let Some(client) = client else {
                 self.names.release(domain);
-                self.intern_dropped += 1;
+                self.stats.intern_dropped += 1;
                 continue;
             };
             item.event.domain = domain;
@@ -259,7 +253,7 @@ impl Log {
                 self.clients.retain(client);
                 self.pending.push(item.event);
             } else {
-                self.persistence_dropped += 1;
+                self.stats.persistence_dropped += 1;
             }
         }
     }

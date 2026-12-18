@@ -92,6 +92,8 @@ async fn run_services(
         queries = stats.total,
         intake_dropped = sink.dropped(),
         write_failures = stats.write_failures,
+        intern_dropped = stats.intern_dropped,
+        persistence_dropped = stats.persistence_dropped,
         "history drained; shutting down"
     );
     anyhow::ensure!(!unexpected, "DNS service stopped unexpectedly");
