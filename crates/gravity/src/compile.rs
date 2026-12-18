@@ -37,7 +37,14 @@ impl Candidate {
 }
 impl Drop for Candidate {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
+        let path = self.path.clone();
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(move || {
+                let _ = std::fs::remove_file(path);
+            });
+        } else {
+            let _ = std::fs::remove_file(path);
+        }
     }
 }
 

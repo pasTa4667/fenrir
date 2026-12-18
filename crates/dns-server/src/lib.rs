@@ -134,6 +134,8 @@ impl Default for ServerOptions {
 /// State shared by all listeners of one server, on the runtime thread.
 struct Shared<H> {
     handler: H,
+    closing: Cell<bool>,
+    children: RefCell<tokio::task::JoinSet<()>>,
     rate: RefCell<Option<RateLimit>>,
     options: ServerOptions,
     acl: ClientAcl,
@@ -160,6 +162,8 @@ impl<H: Handler + 'static> Server<H> {
         Self {
             shared: Rc::new(Shared {
                 handler,
+                closing: Cell::new(false),
+                children: RefCell::new(tokio::task::JoinSet::new()),
                 rate: RefCell::new(RateLimit::new(options.rate_limit).ok()),
                 options,
                 acl,
@@ -178,6 +182,21 @@ impl<H: Handler + 'static> Server<H> {
     /// Binds a TCP listener. Must be called inside the runtime (it registers the socket).
     pub fn bind_tcp(&self, addr: SocketAddr) -> io::Result<TcpListener<H>> {
         TcpListener::bind(Rc::clone(&self.shared), addr)
+    }
+
+    /// Refuse new work and drain admitted tasks for at most `grace`, then cancel leftovers.
+    pub async fn shutdown(&self, grace: Duration) {
+        self.shared.closing.set(true);
+        let mut children = std::mem::replace(
+            &mut *self.shared.children.borrow_mut(),
+            tokio::task::JoinSet::new(),
+        );
+        let _ = tokio::time::timeout(grace, async {
+            while children.join_next().await.is_some() {}
+        })
+        .await;
+        children.abort_all();
+        while children.join_next().await.is_some() {}
     }
 
     /// Current counter values.

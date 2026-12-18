@@ -84,6 +84,10 @@ impl<H: Handler + 'static> TcpListener<H> {
 
     fn on_accept(&self, stream: TcpStream, client: SocketAddr) {
         let shared = &self.shared;
+        if shared.closing.get() {
+            return;
+        }
+        while shared.children.borrow_mut().try_join_next().is_some() {}
         let cap = shared.options.tcp_connections;
         let Some(slot) = Slot::acquire(&shared.tcp_connections, cap) else {
             // Dropping the stream closes it.
@@ -104,7 +108,10 @@ impl<H: Handler + 'static> TcpListener<H> {
             local,
             allowed,
         };
-        tokio::task::spawn_local(connection.run(stream, slot));
+        shared
+            .children
+            .borrow_mut()
+            .spawn_local(connection.run(stream, slot));
     }
 }
 

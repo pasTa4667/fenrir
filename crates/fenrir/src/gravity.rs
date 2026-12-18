@@ -16,8 +16,16 @@ use std::{
 struct Staged(Vec<PathBuf>);
 impl Drop for Staged {
     fn drop(&mut self) {
-        for path in &self.0 {
-            let _ = fs::remove_file(path);
+        let paths = std::mem::take(&mut self.0);
+        let cleanup = move || {
+            for path in paths {
+                let _ = fs::remove_file(path);
+            }
+        };
+        if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+            runtime.spawn_blocking(cleanup);
+        } else {
+            cleanup();
         }
     }
 }

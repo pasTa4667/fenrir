@@ -88,6 +88,10 @@ impl<H: Handler + 'static> UdpListener<H> {
         arrival: Option<Arrival>,
         reply: &mut Vec<u8>,
     ) {
+        if self.shared.closing.get() {
+            return;
+        }
+        while self.shared.children.borrow_mut().try_join_next().is_some() {}
         let stats = &self.shared.stats;
         bump(&stats.udp_received);
         let allowed = || self.shared.acl.allows(client.ip());
@@ -122,7 +126,10 @@ impl<H: Handler + 'static> UdpListener<H> {
                     arrival,
                     local: arrival.map_or(self.local_addr.ip(), |a| a.ip()),
                 };
-                tokio::task::spawn_local(task.run(slot));
+                self.shared
+                    .children
+                    .borrow_mut()
+                    .spawn_local(task.run(slot));
             }
         }
     }
