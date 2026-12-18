@@ -160,6 +160,9 @@ was written and are pinned by `Cargo.lock`.
 - clap: `derive`. serde: `derive`. tracing-subscriber: `fmt`, `env-filter`
 - M2 (approved 2026-12-17): xxhash-rust: `xxh3` (it enables nothing by default). memmap2,
   arc-swap, regex: default features
+- M4 (approved autonomous plan): rusqlite: `bundled`; idna: defaults;
+  reqwest: no defaults, `rustls-no-provider`, `http2`; rustls: no defaults, `ring`, `std`,
+  `tls12` (ADR-006). tokio `sync` also serves the store's async acknowledgements.
 
 **Dev tools:**
 - Crates: proptest 1.12, criterion 0.8, libfuzzer-sys 0.4 (in `fuzz/` only, required by cargo-fuzz).

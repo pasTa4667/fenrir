@@ -1703,19 +1703,21 @@ Each code task follows RED → GREEN → full workspace tests → fmt → clippy
 build → diff review → explicit-file commit (including task status). The full commands
 are in plan §12. Split before coding if a task exceeds ~300 changed lines or five files.
 
-### - [ ] M4.1 Store contract and initial schema
+### - [x] M4.1 Store contract and initial schema
 
 **Description:** Store contract and initial schema, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Specify managed entities, scoped rules, routes, defaults, constraints and separate history DB before migrations.
-- [ ] Specify one writer, WAL, bounded commands, read-only readers, errors/shutdown and approved SQLite/TLS features.
+- [x] Specify managed entities, scoped rules, routes, defaults, constraints and separate history DB before migrations.
+- [x] Specify one writer, WAL, bounded commands, read-only readers, errors/shutdown and approved SQLite/TLS features.
 
 **Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
 
 **Dependencies:** None. **Files likely touched:** SPEC-store.md; ADR-006; SPEC.md; ARCHITECTURE.md.
 
 **Estimated scope:** S (docs only).
+
+**Implementation evidence:** Contract cross-checked against SPEC persistence/runtime/security requirements and existing event/policy interfaces. Initial schema recorded before migration code; baseline full gate passes.
 
 ### - [ ] M4.2 Store migrations
 
