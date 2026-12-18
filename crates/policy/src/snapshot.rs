@@ -66,6 +66,7 @@ pub struct PolicySnapshot {
     pub(crate) enabled: bool,
     pub(crate) groups: Option<crate::ClientGroups>,
     pub(crate) locals: crate::local::LocalRecords,
+    pub(crate) routes: Vec<(NameBuf, u16)>,
     pub(crate) exact_allow: HashMap<Box<str>, u64>,
     pub(crate) exact_deny: HashMap<Box<str>, u64>,
     pub(crate) regex_allow: RegexList,
@@ -138,6 +139,20 @@ impl PolicySnapshot {
     /// arrived on (`Request.local`), used by the IP modes. Never allocates.
     pub fn blocked_answer(&self, reason: BlockReason, qtype: u16, local: IpAddr) -> BlockedAnswer {
         self.reply.answer(reason, qtype, local)
+    }
+
+    /// Longest matching conditional suffix at a DNS label boundary (0 means default).
+    pub fn route(&self, name: &NameBuf) -> u16 {
+        let name = name.as_str();
+        self.routes
+            .iter()
+            .find(|r| {
+                name == r.0.as_str()
+                    || name
+                        .strip_suffix(r.0.as_str())
+                        .is_some_and(|p| p.ends_with('.'))
+            })
+            .map_or(0, |r| r.1)
     }
 
     /// A known local owner's precompiled answer, including NODATA; never allocates.

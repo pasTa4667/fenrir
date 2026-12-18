@@ -69,6 +69,7 @@ pub struct PolicyBuilder {
     enabled: bool,
     groups: Option<crate::ClientGroups>,
     locals: Vec<fenrir_dns_wire::LocalRecord>,
+    routes: Vec<(NameBuf, u16)>,
     exact_allow: HashMap<Box<str>, u64>,
     exact_deny: HashMap<Box<str>, u64>,
     regex_allow: Vec<String>,
@@ -86,6 +87,7 @@ impl Default for PolicyBuilder {
             enabled: true,
             groups: None,
             locals: Vec::new(),
+            routes: Vec::new(),
             exact_allow: HashMap::new(),
             exact_deny: HashMap::new(),
             regex_allow: Vec::new(),
@@ -253,6 +255,24 @@ impl PolicyBuilder {
         Ok(self)
     }
 
+    /// Add a conditional zone/reverse-zone route; longest suffix wins.
+    pub fn route(&mut self, suffix: &str, id: u16) -> Result<&mut Self, PolicyError> {
+        let name = NameBuf::from_text(suffix).map_err(|reason| PolicyError::BadDomain {
+            entry: suffix.into(),
+            reason,
+        })?;
+        if id == 0
+            || id > 255
+            || name.as_str().is_empty()
+            || self.routes.iter().any(|r| r.0 == name)
+        {
+            return Err(PolicyError::Config("invalid or duplicate route"));
+        }
+        self.routes.push((name, id));
+        self.routes
+            .sort_by_key(|r| std::cmp::Reverse(r.0.as_str().len()));
+        Ok(self)
+    }
     /// Builds the snapshot, compiling the regex lists.
     pub fn build(&self) -> Result<PolicySnapshot, PolicyError> {
         let (gravity, block_mask, allow_mask) = self.gravity.clone().unwrap_or_else(|| {
@@ -266,6 +286,7 @@ impl PolicyBuilder {
             enabled: self.enabled,
             groups: self.groups.clone(),
             locals: crate::local::LocalRecords::compile(&self.locals)?,
+            routes: self.routes.clone(),
             exact_allow: self.exact_allow.clone(),
             exact_deny: self.exact_deny.clone(),
             regex_allow: RegexList::compile("allow", &self.regex_allow)?,

@@ -513,7 +513,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.15 Group-scoped manual rules
 - [x] M4.16 Local-answer wire synthesis
 - [x] M4.17 Local record policy
-- [ ] M4.18 Conditional forwarding and route isolation
+- [x] M4.18 Conditional forwarding and route isolation
 - [ ] M4.19 CNAME reply walking and cache metadata
 - [ ] M4.20 Pipeline local answers and CNAME inspection
 - [ ] M4.21 Rate-limit contract

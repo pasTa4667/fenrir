@@ -1999,19 +1999,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing builder/local lookup; GREEN local chain/NODATA/PTR setup, cycle/missing-target/family rejection and existing tests; full gate passes.
 
-### - [ ] M4.18 Conditional forwarding and route isolation
+### - [x] M4.18 Conditional forwarding and route isolation
 
 **Description:** Conditional forwarding and route isolation, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Select most-specific configured domain/reverse-zone route and pass RouteId instead of always DEFAULT.
-- [ ] Identical-question/different-route tests prove cache/coalescing isolation and no unintended resolver fallback.
+- [x] Select most-specific configured domain/reverse-zone route and pass RouteId instead of always DEFAULT.
+- [x] Identical-question/different-route tests prove cache/coalescing isolation and no unintended resolver fallback.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.13. **Files likely touched:** policy routes; upstream resolver; pipeline; route tests (split before exceeding five files).
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED different-route coalescing test observes one wrong shared exchange; GREEN route suffix selection and default-cache bypass regression, full suite passes. Resolver dispatch wiring remains in daemon task M4.24.
 
 ### - [ ] M4.19 CNAME reply walking and cache metadata
 

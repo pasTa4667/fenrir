@@ -152,6 +152,31 @@ impl Harness {
     }
 }
 
+#[tokio::test(flavor = "local")]
+async fn route_change_never_reuses_default_cached_answer() {
+    let h = Harness::denying(fake(Ok(upstream_reply("host.test"))), &[]).cached();
+    let query = QueryBuilder::new("host.test", 1).build();
+    h.handle(&query).await;
+    h.handle(&query).await;
+    assert_eq!(h.calls(), 1);
+    let mut b = PolicyBuilder::new();
+    b.route("test", 7).unwrap();
+    b.route("host.test", 9).unwrap();
+    let snapshot = b.build().unwrap();
+    assert_eq!(
+        snapshot.route(&fenrir_dns_wire::NameBuf::from_text("host.test").unwrap()),
+        9
+    );
+    assert_eq!(
+        snapshot.route(&fenrir_dns_wire::NameBuf::from_text("nottest").unwrap()),
+        0
+    );
+    h.policy.store(Arc::new(snapshot));
+    h.handle(&query).await;
+    h.handle(&query).await;
+    assert_eq!(h.calls(), 3);
+}
+
 // ---- The M1 behavior table (SPEC-pipeline §3 rows 1, 2, 4–6) ----
 
 #[tokio::test(flavor = "local")]

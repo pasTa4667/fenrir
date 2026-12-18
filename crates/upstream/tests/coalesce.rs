@@ -52,6 +52,21 @@ async fn slow_upstream() -> (FakeUpstream, Rc<Coalescing<Forwarder<UdpTransport>
 }
 
 #[tokio::test(flavor = "local")]
+async fn different_routes_never_coalesce() {
+    let (fake, c) = slow_upstream().await;
+    let a = spawn(&c, key("example.com", false));
+    let other = c.clone();
+    let b = tokio::task::spawn_local(async move {
+        let mut bytes = Vec::new();
+        other
+            .resolve(&key("example.com", false), RouteId(7), &mut bytes)
+            .await
+    });
+    a.await.unwrap().unwrap();
+    b.await.unwrap().unwrap();
+    assert_eq!(fake.received().len(), 2);
+}
+#[tokio::test(flavor = "local")]
 async fn ten_identical_queries_send_one() {
     let (fake, c) = slow_upstream().await;
     let tasks: Vec<_> = (0..10)

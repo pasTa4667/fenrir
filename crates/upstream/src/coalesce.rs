@@ -34,7 +34,7 @@ struct Slot {
     waiters: Cell<usize>,
 }
 
-type InFlight = Rc<RefCell<HashMap<QueryKey, Rc<Slot>>>>;
+type InFlight = Rc<RefCell<HashMap<(QueryKey, RouteId), Rc<Slot>>>>;
 
 /// Wraps a resolver so concurrent identical queries share one call to it. The daemon wraps
 /// its resolver once, outermost, so the recursor (M8) and validator (M9) get it too.
@@ -77,7 +77,8 @@ impl<R: Resolve + 'static> Coalescing<R> {
     /// reached: then the caller resolves on its own.
     fn join(&self, key: &QueryKey, route: RouteId) -> Option<Rc<Slot>> {
         let mut map = self.in_flight.borrow_mut();
-        if let Some(slot) = map.get(key) {
+        let identity = (key.clone(), route);
+        if let Some(slot) = map.get(&identity) {
             if slot.waiters.get() >= self.max_waiters {
                 return None;
             }
@@ -92,15 +93,15 @@ impl<R: Resolve + 'static> Coalescing<R> {
             done: Notify::new(),
             waiters: Cell::new(1),
         });
-        map.insert(key.clone(), Rc::clone(&slot));
+        map.insert(identity.clone(), Rc::clone(&slot));
         let (inner, in_flight) = (Rc::clone(&self.inner), Rc::clone(&self.in_flight));
         let (key, task_slot) = (key.clone(), Rc::clone(&slot));
-        // The route depends only on the qname, which is part of the key (ADR-008).
+        // Route changes must not join an older in-flight question to another resolver.
         tokio::task::spawn_local(async move {
             let mut bytes = Vec::new();
             let result = inner.resolve(&key, route, &mut bytes).await;
             *task_slot.result.borrow_mut() = Some(result.map(|meta| (Rc::from(bytes), meta)));
-            in_flight.borrow_mut().remove(&key);
+            in_flight.borrow_mut().remove(&identity);
             task_slot.done.notify_waiters();
         });
         Some(slot)

@@ -88,7 +88,7 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
             return (error_reply(q, Rcode::Refused, out), Status::Refused, None);
         }
         // One snapshot per query, released before any `.await`.
-        let forward = {
+        let (forward, route) = {
             let policy = self.policy.load();
             match policy.decide(req.client.ip(), q.qname(), q.qtype()) {
                 Decision::Block(reason) => {
@@ -103,19 +103,19 @@ impl<R: Resolve, S: QueryEventSink> Pipeline<R, S> {
                     trace!(qname = q.qname().as_str(), ?reason, "blocked");
                     return (Outcome::Reply, Status::Blocked(reason), None);
                 }
-                Decision::Forward(reason) => reason,
+                Decision::Forward(reason) => (reason, RouteId(policy.route(q.qname()))),
             }
         };
         let key = q.key();
-        if self.cache.borrow_mut().get(&key, now(), out) {
+        if route == RouteId::DEFAULT && self.cache.borrow_mut().get(&key, now(), out) {
             if self.adjust(q, out) {
                 trace!(qname = q.qname().as_str(), "cached");
                 return (Outcome::Reply, Status::Cached(forward), None);
             }
             return (error_reply(q, Rcode::ServFail, out), Status::ServFail, None);
         }
-        let resolved = self.resolver.resolve(&key, RouteId::DEFAULT, out).await;
-        if resolved.is_ok() {
+        let resolved = self.resolver.resolve(&key, route, out).await;
+        if resolved.is_ok() && route == RouteId::DEFAULT {
             // The raw reply, OPT and all: each later client gets its own fix-up (§4).
             if let Err(skip) = self.cache.borrow_mut().insert(&key, out, now()) {
                 trace!(qname = q.qname().as_str(), %skip, "not cached");
