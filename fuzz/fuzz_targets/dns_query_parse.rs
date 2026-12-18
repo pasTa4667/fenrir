@@ -43,14 +43,41 @@ fuzz_target!(|packet: &[u8]| {
             v4: Some(Ipv4Addr::UNSPECIFIED),
             v6: Some(Ipv6Addr::UNSPECIFIED),
         };
-        for answer in [null, BlockedAnswer::NxDomain, BlockedAnswer::NoData, BlockedAnswer::Refused] {
-            let ede = Some(Ede { info_code: EDE_BLOCKED, text: "denylist" });
-            write_blocked(&q, &BlockedReply { answer, ttl: 2, payload_size: 1232, ede }, &mut out);
+        for answer in [
+            null,
+            BlockedAnswer::NxDomain,
+            BlockedAnswer::NoData,
+            BlockedAnswer::Refused,
+        ] {
+            let ede = Some(Ede {
+                info_code: EDE_BLOCKED,
+                text: "denylist",
+            });
+            write_blocked(
+                &q,
+                &BlockedReply {
+                    answer,
+                    ttl: 2,
+                    payload_size: 1232,
+                    ede,
+                },
+                &mut out,
+            );
             assert!(out.len() < 512);
             let reply = QueryView::parse(&out);
             assert!(reply.is_ok());
-            assert_eq!(reply.ok().map(|r| r.qname().clone()), Some(q.qname().clone()));
+            assert_eq!(
+                reply.ok().map(|r| r.qname().clone()),
+                Some(q.qname().clone())
+            );
         }
+        let local = fenrir_dns_wire::LocalRecord {
+            name: q.qname().clone(),
+            data: fenrir_dns_wire::LocalData::Ptr(q.qname().clone()),
+            ttl: 60,
+        };
+        assert!(fenrir_dns_wire::write_local(&q, &[local], 1232, &mut out));
+        assert!(QueryView::parse(&out).is_ok());
         // A parsed name survives the text form.
         match NameBuf::from_text(q.qname().as_str()) {
             Ok(name) => assert_eq!(&name, q.qname()),

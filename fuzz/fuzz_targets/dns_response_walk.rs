@@ -12,6 +12,10 @@ use libfuzzer_sys::fuzz_target;
 fuzz_target!(|packet: &[u8]| {
     // Match against the packet's own question, as if it were the reply to it.
     if let Ok(q) = QueryView::parse(packet) {
+        if let Ok(chain) = fenrir_dns_wire::cname_chain(packet, q.qname()) {
+            assert!(chain.iter().count() <= 16);
+            assert!(chain.iter().all(|target| target != q.qname()));
+        }
         let h = q.header();
         let matches = response_matches(packet, h.id, &q.key());
         assert_eq!(matches, h.qr && h.opcode == 0);
