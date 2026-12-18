@@ -17,6 +17,11 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Manage compiled adlists offline (daemon must be stopped).
+    Gravity {
+        #[command(subcommand)]
+        command: GravityCommand,
+    },
     /// Run the DNS server.
     Serve {
         /// Path to the TOML config file.
@@ -25,8 +30,24 @@ enum Command {
     },
 }
 
+#[derive(Subcommand)]
+enum GravityCommand {
+    /// Download/compile lists under an exclusive data-directory lock.
+    Update {
+        #[arg(long)]
+        config: PathBuf,
+    },
+}
+
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
+        Command::Gravity {
+            command: GravityCommand::Update { config: path },
+        } => {
+            let config = Config::load(&path)?;
+            init_tracing(&config.log.level)?;
+            fenrir::gravity_update(config)
+        }
         Command::Serve { config: path } => {
             let config = Config::load(&path)?;
             init_tracing(&config.log.level)?;

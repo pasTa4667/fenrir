@@ -2119,19 +2119,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing open_managed; GREEN one-time seed, persisted edits/reopen, exclusive-lock refusal and policy validation. Full gate passes; production lifecycle wiring follows M4.26.
 
-### - [ ] M4.25 Daemon gravity update and hot swap
+### - [x] M4.25 Daemon gravity update and hot swap
 
 **Description:** Daemon gravity update and hot swap, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Expose pre-M5 offline update and scheduled in-process updates with bounded compile concurrency.
-- [ ] Continuous loopback load during swaps has zero failed queries; failures retain prior policy.
+- [x] Expose pre-M5 offline update and scheduled in-process updates with bounded compile concurrency.
+- [x] Continuous loopback load during swaps has zero failed queries; failures retain prior policy.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.8, M4.24. **Files likely touched:** fenrir {main.rs,daemon.rs,gravity.rs}; tests/gravity.rs; deploy/fenrir.dev.toml.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing update_gravity; GREEN 100 loopback UDP queries succeed across update, new rules become visible, invalid source preserves active policy. Full gate passes.
 
 ### - [ ] M4.26 Daemon query-log lifecycle
 

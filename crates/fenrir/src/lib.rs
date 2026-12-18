@@ -10,8 +10,10 @@
 mod blocking;
 pub mod config;
 mod daemon;
+mod gravity;
 mod lists;
 mod managed;
+pub use gravity::{gravity_update, update_gravity};
 pub use managed::{ManagedStartup, managed_policy, open_managed};
 
 pub use blocking::build_policy;
