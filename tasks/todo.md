@@ -1697,9 +1697,11 @@ This remains outstanding validation, outside the autonomous M4 scope.
 
 # M4 Pi-hole core
 
-**Status:** detailed plan approved by Felix (“approve”); M4.1–M4.7 complete.
-The M4.7 TLS blocker is resolved by Felix's explicitly approved AWS-LC provider change,
-with hybrid PQ and conventional TLS both tested. No downgrade or lint exception (#88–#89).
+**Status: M4 software complete — M4.1–M4.28 and checkpoints M–T done.**
+Full macOS/Linux gates, real-adlist/per-client/restart demos, both 10-minute fuzz runs and
+actual ARM64-musl daemon checks pass. See `bench/results/2026-12-18-M4.md`.
+TLS uses the explicitly approved AWS-LC hybrid/classical provider, without lint exceptions.
+All commits remain local. Physical-Pi/reference-device validation is deferred, not passed.
 Scope stops at M4. M5 and physical-Pi validation are excluded.
 Each code task follows RED → GREEN → full workspace tests → fmt → clippy → workspace
 build → diff review → explicit-file commit (including task status). The full commands
@@ -2171,13 +2173,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** Real dual-stack UDP clients prove default/kids gravity/manual scopes, local answers, conditional routes, and shared raw CNAME cache isolation. Removing group intersection makes the integration test fail (mutation restored). Real logging sink remains zero-allocation inside blocked/local/cache handlers including full-queue drops. Production restart/update/retention tests pass with full gate.
 
-### - [ ] M4.28 M4 runtime demo, benchmarks and closeout
+### - [x] M4.28 M4 runtime demo, benchmarks and closeout
 
 **Description:** M4 runtime demo, benchmarks and closeout, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Opt-in real-adlist demo records source/time, per-client blocking and history after restart; cap external DNS load.
-- [ ] Record Mac/Linux gates/measurements, allocation checks, static musl build/size and 10-minute wire fuzz runs; stop at M4, Pi deferred.
+- [x] Opt-in real-adlist demo records source/time, per-client blocking and history after restart; cap external DNS load.
+- [x] Record Mac/Linux gates/measurements, allocation checks, static musl build/size and 10-minute wire fuzz runs; stop at M4, Pi deferred.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -2185,6 +2187,8 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint T: M4 complete
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review. M4 demo passes; physical-Pi results explicitly deferred.
+**Evidence:** Real HTTPS adlist (91,980 entries), live grouped/local/lock/restart checks, reproducible zero-public-DNS-load harness, 324 macOS/325 Linux tests, fmt/clippy/build, 2x601-second clean fuzzing, final static ARM64-musl executable and Alpine HTTPS/restart checks. Overflow counters and deliberate limits are documented; physical Pi deferred, M5 untouched.
+
+### - [x] Checkpoint T: M4 complete
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review. M4 demo passes; physical-Pi results explicitly deferred.

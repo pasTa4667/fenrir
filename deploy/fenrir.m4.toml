@@ -1,0 +1,14 @@
+# M4 loopback demo. Production still defaults to LAN-only ACL and rate limit 1000/60 s.
+[server]
+listen = ["127.0.0.1:1054", "[::1]:1054"]
+[storage]
+data_dir = "../target/fenrir-m4-demo"
+seed = "fenrir.m4-managed.toml"
+[upstream]
+servers = ["9.9.9.9", "149.112.112.112"]
+[maintenance]
+hostname = "fenrir-demo"
+gravity_interval_secs = 86400
+flush_interval_secs = 60
+retention_days = 30
+query_ring = 100000

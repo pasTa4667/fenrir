@@ -3,8 +3,10 @@
 > Status: **Approved** by Felix on 2026-12-17 (§2 approach and Q1–Q5). Created 2026-12-17.
 > **M3 closed for software work; physical-Pi validation explicitly deferred by Felix.**
 > Checkpoints K–L approved; existing commits pushed through `d0e533b` before M4 planning.
-> **M4 plan approved by Felix: M4.1–M4.7 done.** The TLS blocker (#87) is resolved
-> by the explicitly approved AWS-LC hybrid/classical provider change (#88–#89). Next: M4.8.
+> **M4 software complete: M4.1–M4.28 and checkpoints M–T done.** macOS/Linux gates,
+> real-adlist/per-client/restart demos, both 10-minute fuzz runs and static ARM64-musl
+> runtime checks pass. See `bench/results/2026-12-18-M4.md`. Physical-Pi tests deferred;
+> M5 untouched. M4 commits are local, not pushed.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
@@ -229,7 +231,8 @@ run + `bench/results/<date>-M3.md`.
 **Demo:** cache hits make zero allocations. First Pi numbers recorded.
 
 ### M4 Pi-hole core: store → gravity ∥ query-log → policy+ → CNAME inspection, rate limit
-**Detailed plan in §12 and `todo.md`, approved by Felix.** The outline below
+**Complete: detailed evidence in §12, `todo.md` and the M4 benchmark report.** Gate G4
+contracts and decisions are recorded in the module specs/decision log. The outline below
 is retained as the milestone scope; the module contracts settle Gate G4 before their code.
 **Gate G4:** A5 (groups for manual allow/deny), A6 (size limit on the query-log name table)
 and A8 (local CNAME records) resolved (A7 was settled by D1: REFUSED); D1 findings in SPEC-policy;
@@ -523,7 +526,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.25 Daemon gravity update and hot swap
 - [x] M4.26 Daemon query-log lifecycle
 - [x] M4.27 M4 end-to-end parity regressions
-- [ ] M4.28 M4 runtime demo, benchmarks and closeout
+- [x] M4.28 M4 runtime demo, benchmarks and closeout
 
 ### 12.4 Checkpoints and verification
 

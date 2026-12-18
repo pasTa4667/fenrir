@@ -67,7 +67,7 @@ flowchart BT
     pipeline --> cache
     pipeline --> upstream
     pipeline -- "Handler trait" --> server
-    pipeline --> querylog
+    querylog -- "implements QueryEventSink" --> pipeline
 
     enc["encrypted-upstream<br/><i>DoT · DoH</i>"] --> upstream
     recursor["recursor<br/><i>impl Resolve</i>"] --> upstream
@@ -139,7 +139,7 @@ flowchart TB
     pipe <--> upstream
     pipe -- "load()" --> snap
     snap -. "Arc&lt;Blocklist&gt;" .-> file
-    pipe -- "try_send(QueryEvent)<br/>bounded mpsc, drop on full" --> ql
+    pipe -- "preallocated local queue + Notify<br/>drop on full" --> ql
     ql -- "batch every 60 s<br/>std mpsc" --> writer
     api -- "commands" --> writer
     api -- "spawn_blocking" --> reads
@@ -334,7 +334,7 @@ Key = QueryKey from dns-wire (ADR-008): (qname, qtype, qclass, DO bit, CD bit)
 Entry (one contiguous allocation per entry, made on insert, never on hit)
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ inserted_at: Instant │ min_ttl │ n_ttl │ ttl_offsets[n_ttl]: u16          │
-│ n_cname │ cname_targets (for CNAME inspection; added in M4)             │
+│ CNAME targets: decoded from wire into bounded stack storage on use      │
 │ wire: [u8]   ← the upstream response, verbatim                            │
 └──────────────────────────────────────────────────────────────────────────┘
 
@@ -344,6 +344,8 @@ Hit:  age = now - inserted_at;  if age ≥ lifetime → miss
 ```
 
 - Capacity is a **byte budget** (default 4 MB), not an entry count.
+- M4 decodes relevant CNAME targets from raw bytes on every reply/cache hit, without a heap
+  sidecar. Conditional routes bypass this cache; in-flight identity includes `RouteId`.
 - Eviction is **SIEVE**: measured against LRU and S3-FIFO in M3.7 (+6–9 points of hit ratio over LRU, the cheapest per request; `bench/results/2026-12-18-M3.md`).
 - Negative answers (NXDOMAIN/NODATA) are cached for the SOA minimum (RFC 2308), capped by config.
 - Optional later: prefetch popular entries shortly before they expire.
@@ -482,7 +484,7 @@ architectural) before the milestone it blocks.
 | A2 | ~~Which clients count as "LAN"~~ **Resolved → [ADR-007](docs/adr/007-client-access-local-subnets.md)**: directly connected subnets + `extra_networks`, lazy refresh | — |
 | A3 | ~~Merge key doesn't match the cache key~~ **Resolved → [ADR-008](docs/adr/008-shared-query-key.md)**: one shared `QueryKey` in dns-wire | — |
 | A4 | **Allowlist adlists ("antigravity") in `gravity.bin`.** ~~The ADR-002 layout only models block entries.~~ **Decided 2026-12-17 (option c, recorded in ADR-002):** no format change. Allow adlists' domains go into `gravity.bin` like block entries. The snapshot keeps `block_mask` and `allow_mask` over adlist ids: blocked iff `bits & client & block_mask ≠ 0` and `bits & client & allow_mask = 0`. D1 confirmed: an antigravity hit overrides gravity and regex deny, not exact deny | M2 (ADR-002) |
-| A5 | **Group scoping for manual allow/deny entries** (exact + regex). In Pi-hole v6 these entries belong to groups; the spec only gives groups to adlists and clients | M4 |
-| A6 | **The query-log name table has no size limit.** The ring is bounded, but the table that stores each domain name once isn't. Needs a way to free names once no logged query refers to them (§7.1.4, 24 h RSS target) | M4 |
+| A5 | **Resolved in M4:** manual exact/regex allow/deny entries are group-scoped, preserving allow/deny precedence (SPEC-policy §10) | — |
+| A6 | **Resolved in M4:** cap name/client tables by entries and name bytes; retain IDs while ring/pending references exist, reclaim at zero; bounded overflow drops/counts events (SPEC-query-log) | — |
 | A7 | ~~Rate-limit response~~ **Resolved by D1 (2026-12-17):** REFUSED over UDP and TCP, like Pi-hole. Fixed window per client; refused queries aren't logged (SPEC §1.2) | — |
-| A8 | **Local CNAME records**: in scope for Pi-hole parity? | M4 |
+| A8 | **Resolved in M4:** local CNAME-to-local-target records are included; reject cycles/conflicts and bound chains to 16 links (SPEC-policy §10) | — |

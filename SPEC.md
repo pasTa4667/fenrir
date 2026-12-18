@@ -288,11 +288,11 @@ Each interface is specified in the spec of the module that provides it.
 | `upstream` | Forwarding over UDP/TCP: random ID + source port, strict response matching, timeouts and retries, TCP fallback on TC bit, coalescing identical in-flight queries, upstream health and selection. Defines the `Transport` trait (how bytes travel) and the `Resolve` trait (how an answer is obtained); the forwarder is the first `Resolve` implementation | dns-wire | M1 |
 | `blocklist` | Compact, memory-mapped domain set with per-entry adlist membership. File format and lookup | — | M2 |
 | `policy` ↻ | Immutable, hot-swappable decision snapshot: allow/deny (exact + regex), gravity, groups and clients, blocking mode, special domains, local records, conditional-forwarding routes | blocklist, dns-wire | M2 |
-| `pipeline` ↻ | The hot path: policy → local → cache → `R: Resolve` (generic; the daemon passes one enum covering forwarder or recursor, optionally wrapped by the dnssec validator, see ADR-005). CNAME inspection. Emits one `QueryEvent` per query. Implements dns-server's `Handler` (M2.12) | dns-wire, dns-server, policy, cache, upstream, query-log | M2 |
+| `pipeline` ↻ | The hot path: policy → local → cache → `R: Resolve` (generic; the daemon passes one enum covering forwarder or recursor, optionally wrapped by the dnssec validator, see ADR-005). CNAME inspection. Emits one `QueryEvent` per query. Implements dns-server's `Handler` (M2.12) | dns-wire, dns-server, policy, cache, upstream | M2 |
 | `cache` | Byte-capped, TTL-aware response cache in wire format. Negative caching (RFC 2308). Eviction policy chosen by benchmark | dns-wire | M3 |
 | `store` | SQLite schema and migrations, typed access to managed entities and query history. Owns the single DB writer thread | — | M4 |
 | `gravity` | Downloads adlists (ETag / If-Modified-Since), parses hosts / plain / ABP-subset formats, normalizes and dedupes, compiles `gravity.bin`, triggers a hot swap | blocklist, store | M4 |
-| `query-log` | Non-blocking event intake, in-memory ring buffer, counters, top-N (heavy-hitter sketch), batched persistence | store | M4 |
+| `query-log` | Non-blocking event intake implementing pipeline's sink, bounded interning/ring, counters/top-N, batched persistence | store, pipeline, dns-wire, dns-server, policy | M4 |
 | `api` | HTTP JSON API (axum): stats, query log, list/group/client/record management, gravity trigger, auth | store, query-log, policy, gravity | M5 |
 | `daemon` ↻ | Lives in `crates/fenrir`. Config, wiring, signals (SIGHUP reload, graceful shutdown), privilege drop, systemd unit | all of the above | M1 |
 | `cli` | Lives in `crates/fenrir`. Subcommands that call the API. Offline `check-config` | api (types) | M5 |
@@ -324,7 +324,7 @@ Every milestone ends with a demo command and a benchmark entry in `bench/results
 ### 7.1 Principles
 1. **Measure first.** Build the naive version, benchmark it, then optimize. Every optimization chunk includes before/after numbers.
 2. **The hot path doesn't allocate.** Blocked, local-record and cache-hit answers make zero heap allocations. A test enforces this.
-3. **Nothing on the hot path blocks.** No SQLite, no file I/O, no lock held across `.await`. Events are sent with `try_send`; when the channel is full, the event is dropped and a counter goes up.
+3. **Nothing on the hot path blocks.** No SQLite, no file I/O, no lock held across `.await`. Events enter a preallocated runtime-local queue; when full, the event is dropped and a counter goes up (SPEC-query-log).
 4. **Everything is bounded.** Cache bytes, log ring, in-flight queries, TCP connections and per-client rate all have configurable caps.
 5. **Idle means asleep.** No polling timers. Periodic work (log flush, gravity schedule) uses long sleeps.
 6. **Few SD-card writes.** Batched SQLite transactions in WAL mode, and no per-query writes.
@@ -581,4 +581,4 @@ they are measured over USB Ethernet instead, and the report says so.
 
 Tracked in [`ARCHITECTURE.md` §11](ARCHITECTURE.md#11-open-architecture-questions) (A1–A8).
 A1–A3 are resolved (ADR-005, ADR-007, ADR-008). A4 (option c) and A7 (REFUSED) were decided at
-Gate G2. A5, A6 and A8 are settled before M4.
+Gate G2. A5, A6 and A8 are resolved in M4 (SPEC-policy §10 and SPEC-query-log).

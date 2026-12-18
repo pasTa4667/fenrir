@@ -35,7 +35,8 @@ at 8192 bytes each. A cache file is only promoted after parsing and candidate co
 never treated as an empty list. A malformed validator is ignored, not used as a header.
 Unexpected statuses, timeouts, invalid UTF-8, oversized/truncated responses, or parse/build
 failure leave the last-good on-disk generation and active snapshot intact. Missing local
-sources fail startup/update. HTTP failures may use last-good content but report the source
+sources fail initial compilation/update; a validated existing gravity.bin can still serve
+on startup without re-reading every source. HTTP failures may use last-good content but report the source
 as stale; no cached body means the update fails. Never log response bodies or credentials.
 
 ## Compilation and publication

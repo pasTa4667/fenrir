@@ -1,0 +1,47 @@
+# Imported once. Thereafter SQLite is authoritative; changing this file is not a reload.
+# Group masks: 1=default, 2=kids. M5 adds management commands; do not edit a live DB.
+[[groups]]
+id = 0
+name = "default"
+enabled = true
+[[groups]]
+id = 1
+name = "kids"
+enabled = true
+[[clients]]
+network = "127.0.0.1"
+groups = 2
+[[adlists]]
+id = 0
+source = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+allow = false
+groups = 2
+enabled = true
+[[domains]]
+id = 0
+kind = 1 # exact deny
+name = "default-only.test"
+groups = 1
+[[domains]]
+id = 1
+kind = 1
+name = "blocked.test"
+groups = 2
+[[records]]
+id = 0
+name = "local.test"
+rrtype = 1
+value = "192.0.2.88"
+ttl = 60
+[[records]]
+id = 1
+name = "alias.local.test"
+rrtype = 5
+value = "local.test"
+ttl = 60
+[[records]]
+id = 2
+name = "88.2.0.192.in-addr.arpa"
+rrtype = 12
+value = "local.test"
+ttl = 60

@@ -170,3 +170,10 @@ for its three queues and ghost table.
 6. No serve-stale (RFC 8767; FTL's `dns.cache.optimizer`) and no prefetch in M3: both are
    optional later (ARCHITECTURE §6).
 7. Clock injected as `std::time::Instant`; no tokio dependency.
+
+## M4 integration
+
+The default route retains this shared byte budget. Conditional routes deliberately bypass
+it, preventing cross-route stale answers without multiplying cache budgets. Raw CNAME
+answers remain client-independent; the pipeline re-inspects relevant targets from cached
+wire bytes with bounded stack metadata on every hit. No expanded-name sidecar is stored.

@@ -157,3 +157,17 @@ The daemon's M1 end-to-end tests (`crates/fenrir/tests/forward_*.rs`) pass uncha
    can't depend on pipeline: pipeline depends on query-log).
 4. **The pipeline implements `Handler`**, so it depends on dns-server (§1).
 5. Rows 1–2 (NOTIMP, REFUSED) run before policy (§3).
+
+## M4 amendment (supersedes the proposed sink move above)
+
+QueryEventSink remains here. Query-log depends on pipeline and implements the trait with
+a preallocated local queue + Notify; pipeline never imports query-log. Local answers have
+Status::Local and reachable target blocks Status::Cname(reason). Read grouped policy before
+local/cache/resolution, pass selected RouteId to the resolver, bypass cache for conditional
+routes, and re-inspect raw cached CNAME chains under the current client's policy.
+Coalescing identity is (QueryKey, RouteId), including across policy swaps.
+
+Production uses Daemon::bind_managed with the real sink. Daemon::bind/build_policy remain
+explicit hermetic/legacy embedding helpers; they do not initialize production persistence.
+Local A/AAAA/PTR/CNAME synthesis writes caller buffers without heap allocation. CNAME
+inspection walks at most 16 relevant targets in fixed stack storage, not a heap sidecar.

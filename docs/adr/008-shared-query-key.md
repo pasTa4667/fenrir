@@ -48,6 +48,10 @@ pub struct QueryKey {
 - Letter case doesn't matter, because the key is lowercased. If a client randomizes the case
   of its query (0x20) and checks the reply, it is handled when building the reply, not in
   the key.
-- **Known limitation:** the conditional-forwarding route isn't part of the key. It depends
-  only on the qname, because these routes apply to all clients (as in Pi-hole). If routes
-  ever depend on the client or group, `RouteId` must be added to `QueryKey`.
+- **M4 amendment:** keep `QueryKey` as the shared question identity, but coalescing uses
+  `(QueryKey, RouteId)` so a route change cannot join an older in-flight question to the
+  wrong resolver. The default-route cache still uses QueryKey; non-default routes bypass
+  it rather than multiply byte budgets. This also isolates future client-selected routes
+  without adding client identity to QueryKey. A future M5 resolver-group reconfiguration
+  must invalidate old in-flight generations/cache as appropriate; gravity-only swaps do
+  not change the daemon's resolver groups.
