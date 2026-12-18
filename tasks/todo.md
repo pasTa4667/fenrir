@@ -2083,13 +2083,13 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing limiter; GREEN exact threshold, full under-limit window recovery, fail-closed cap, idle expiry and invalid interval tests; full gate passes.
 
-### - [ ] M4.23 UDP/TCP rate-limit admission
+### - [x] M4.23 UDP/TCP rate-limit admission
 
 **Description:** UDP/TCP rate-limit admission, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Enforce after ACL and before handler across listeners/protocols; over-limit gets valid REFUSED.
-- [ ] Socket tests prove no handler/log invocation; preserve existing ACL assertions and security defaults.
+- [x] Enforce after ACL and before handler across listeners/protocols; over-limit gets valid REFUSED.
+- [x] Socket tests prove no handler/log invocation; preserve existing ACL assertions and security defaults.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
@@ -2097,9 +2097,11 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M; split before coding if necessary.
 
-### - [ ] Checkpoint R: Rate limiting
-- [ ] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
-- [ ] Checkpoint commits ready for review.
+**Evidence:** RED missing server rate options; GREEN UDP consumes first allowance, subsequent TCP requests both REFUSED on a still-open connection with no additional handler calls. Full gate passes; daemon config wiring follows in M4.24.
+
+### - [x] Checkpoint R: Rate limiting
+- [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
+- [x] Checkpoint commits ready for review.
 
 ### - [ ] M4.24 Daemon managed-state bootstrap
 

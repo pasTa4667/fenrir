@@ -203,7 +203,19 @@ impl<H: Handler + 'static> Connection<H> {
 
     /// Applies the message rules (SPEC-dns-server §4) to one frame.
     fn admit(&self, frame: &[u8], out: &mut Vec<u8>) -> Step {
-        match admit(frame, out, &self.shared.stats, || self.allowed) {
+        match admit(
+            frame,
+            out,
+            &self.shared.stats,
+            || self.allowed,
+            || {
+                self.shared
+                    .rate
+                    .borrow_mut()
+                    .as_mut()
+                    .is_some_and(|r| r.allow(self.client.ip(), Instant::now().into_std()))
+            },
+        ) {
             Admission::Drop => Step::Close,
             Admission::Reply => Step::Write { close: false },
             Admission::Refused => Step::Write { close: true },

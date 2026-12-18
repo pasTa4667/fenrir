@@ -37,6 +37,7 @@ pub(crate) fn admit<'a>(
     out: &mut Vec<u8>,
     stats: &Stats,
     allowed: impl FnOnce() -> bool,
+    permitted: impl FnOnce() -> bool,
 ) -> Admission<'a> {
     if packet.len() < HEADER_LEN || packet.len() > MAX_QUERY_LEN {
         bump(&stats.short_or_oversize);
@@ -68,6 +69,14 @@ pub(crate) fn admit<'a>(
                     Admission::Reply
                 }
                 Err(_) => Admission::Drop,
+            }
+        }
+        Ok(query) if !permitted() => {
+            bump(&stats.refused);
+            if write_error_response(&query, Rcode::Refused, out).is_ok() {
+                Admission::Reply
+            } else {
+                Admission::Drop
             }
         }
         Ok(query) => Admission::Handle(query),

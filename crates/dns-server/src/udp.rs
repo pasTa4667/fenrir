@@ -91,7 +91,13 @@ impl<H: Handler + 'static> UdpListener<H> {
         let stats = &self.shared.stats;
         bump(&stats.udp_received);
         let allowed = || self.shared.acl.allows(client.ip());
-        match admit(packet, reply, stats, allowed) {
+        match admit(packet, reply, stats, allowed, || {
+            self.shared
+                .rate
+                .borrow_mut()
+                .as_mut()
+                .is_some_and(|r| r.allow(client.ip(), tokio::time::Instant::now().into_std()))
+        }) {
             Admission::Drop => trace!(%client, "dropped"),
             // Never wait here: if the socket buffer is full, this reply is dropped.
             Admission::Reply | Admission::Refused => {

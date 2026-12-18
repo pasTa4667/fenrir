@@ -28,7 +28,7 @@ mod stats;
 mod tcp;
 mod udp;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::rc::Rc;
@@ -94,6 +94,8 @@ pub trait Handler {
 /// Limits and socket settings. Defaults are in SPEC-dns-server §9.
 #[derive(Clone, Debug)]
 pub struct ServerOptions {
+    /// Per-client fixed-window admission (SPEC-rate-limit), shared across UDP and TCP.
+    pub rate_limit: RateOptions,
     /// Queries being handled at once, shared by all UDP listeners. Beyond it, datagrams are
     /// dropped (the client retries).
     pub udp_in_flight: usize,
@@ -117,6 +119,7 @@ pub struct ServerOptions {
 impl Default for ServerOptions {
     fn default() -> Self {
         Self {
+            rate_limit: RateOptions::default(),
             udp_in_flight: 512,
             tcp_connections: 64,
             tcp_idle_timeout: Duration::from_secs(10),
@@ -131,6 +134,7 @@ impl Default for ServerOptions {
 /// State shared by all listeners of one server, on the runtime thread.
 struct Shared<H> {
     handler: H,
+    rate: RefCell<Option<RateLimit>>,
     options: ServerOptions,
     acl: ClientAcl,
     stats: Stats,
@@ -156,6 +160,7 @@ impl<H: Handler + 'static> Server<H> {
         Self {
             shared: Rc::new(Shared {
                 handler,
+                rate: RefCell::new(RateLimit::new(options.rate_limit).ok()),
                 options,
                 acl,
                 stats: Stats::default(),
