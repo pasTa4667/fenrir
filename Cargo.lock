@@ -445,6 +445,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fenrir-cache"
+version = "0.1.0"
+dependencies = [
+ "fenrir-dns-wire",
+ "hickory-proto",
+ "proptest",
+ "thiserror",
+]
+
+[[package]]
 name = "fenrir-dns-server"
 version = "0.1.0"
 dependencies = [

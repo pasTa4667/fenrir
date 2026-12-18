@@ -1533,22 +1533,24 @@ TTL from an SOA in the authority section (RFC 2308 §5).
 
 **Estimated scope:** S
 
-### - [ ] M3.3 cache: byte-capped LRU + TTL math
+### - [x] M3.3 cache: byte-capped LRU + TTL math
 
 **Description:** New crate `fenrir-cache`: `QueryKey` → upstream reply bytes. A hit copies the
 bytes into the caller's buffer and lowers every TTL by the entry's age.
 
 **Acceptance criteria:**
-- [ ] `Cache::new(CacheOptions)`, `get(&key, now, out) -> bool`, `insert(&key, reply, now)`,
+- [x] `Cache::new(CacheOptions)`, `get(&key, now, out) -> bool`, `insert(&key, reply, now)`,
       `stats()`, per SPEC-cache. Clock injected (`Instant`), no I/O
-- [ ] Byte budget: the entry cost formula of SPEC-cache; inserting evicts the least recently
+- [x] Byte budget: the entry cost formula of SPEC-cache; inserting evicts the least recently
       used entries until the new one fits; an entry over the per-entry cap isn't stored
-- [ ] TTL math: age in whole seconds; a hit writes `ttl − age`; at `age ≥ lifetime` the entry is
+- [x] TTL math: age in whole seconds; a hit writes `ttl − age`; at `age ≥ lifetime` the entry is
       a miss and is removed; lifetime clamped to `max_ttl`; TTL 0 → not cached
-- [ ] Tests: hit/miss, TTL decrement, expiry, LRU order, budget never exceeded, replacing a key,
+- [x] Tests: hit/miss, TTL decrement, expiry, LRU order, budget never exceeded, replacing a key,
       DO/CD split entries
 
 **Verification:** `cargo test -p fenrir-cache`; gate passes.
+
+**Implementation note:** New crate `fenrir-cache` (`cache.rs`: slab `Vec<Option<Slot>>` + free list + index-linked LRU list + `HashMap<QueryKey, u32>`; `rules.rs`: `Skip`, `lifetime`). Negative answers are `Skip::NoSoa` until M3.4. On this Mac (64-bit) `ENTRY_OVERHEAD` is 620 B, so a typical 100-byte reply costs ~730 B (decision-log #66). 11 tests in `tests/cache.rs` incl. a proptest (budget never exceeded, counters add up); 5 mutants (eviction loop, LRU touch on hit, the `min(orig, lifetime)` cap, the expiry bound, replace) each fail a test.
 
 **Dependencies:** M3.2. **Files:** `Cargo.toml`, `crates/cache/*`
 

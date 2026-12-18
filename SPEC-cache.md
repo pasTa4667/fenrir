@@ -131,8 +131,8 @@ resolver returned for that key.
 
 Entries live in a slab (`Vec<Slot>` + free list) linked into one doubly-linked list by index;
 a `HashMap<QueryKey, u32>` (std SipHash with a random key: names come from clients) finds them.
-- **LRU:** a hit or insert moves the entry to the head; eviction takes the tail.
-- An expired entry found during eviction is evicted first, whatever the order says.
+- **LRU:** a hit or insert moves the entry to the head; eviction takes the tail. Expired
+  entries are not searched for: they leave on their next `get` or when they reach the tail.
 
 M3.7 benchmarks LRU against SIEVE and S3-FIFO (hit ratio on Zipf traces with one-hit wonders
 and a scan, plus the cost per operation) and records the choice here.

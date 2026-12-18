@@ -21,6 +21,7 @@ fenrir-testkit = { path = "crates/testkit" }
 fenrir-blocklist = { path = "crates/blocklist" }
 fenrir-policy = { path = "crates/policy" }
 fenrir-pipeline = { path = "crates/pipeline" }
+fenrir-cache = { path = "crates/cache" }
 
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }
