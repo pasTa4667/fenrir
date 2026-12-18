@@ -1931,19 +1931,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** M4 policy contract records source-IP identity/longest prefix, default/manual groups, bounded local answers, route isolation and cached CNAME semantics before code.
 
-### - [ ] M4.14 Client groups and adlist masks
+### - [x] M4.14 Client groups and adlist masks
 
 **Description:** Client groups and adlist masks, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Exact IP wins over longest-prefix network; unknown clients use default; reject conflicts.
-- [ ] Intersect client groups with enabled adlists/antigravity without allocations or decision-order regressions.
+- [x] Exact IP wins over longest-prefix network; unknown clients use default; reject conflicts.
+- [x] Intersect client groups with enabled adlists/antigravity without allocations or decision-order regressions.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.3, M4.13. **Files likely touched:** crates/policy/src/{groups.rs,build.rs,snapshot.rs}; crates/policy/tests/groups.rs.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing ClientGroups API; GREEN stable adlist IDs, host-over-network precedence, canonical duplicate rejection and default-group isolation; full gate passes.
 
 ### - [ ] M4.15 Group-scoped manual rules
 

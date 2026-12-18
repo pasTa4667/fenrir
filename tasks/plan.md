@@ -509,7 +509,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.11 Counters and top-N sketch
 - [x] M4.12 Batched query persistence and drain
 - [x] M4.13 Policy groups, local records and routes contract
-- [ ] M4.14 Client groups and adlist masks
+- [x] M4.14 Client groups and adlist masks
 - [ ] M4.15 Group-scoped manual rules
 - [ ] M4.16 Local-answer wire synthesis
 - [ ] M4.17 Local record policy

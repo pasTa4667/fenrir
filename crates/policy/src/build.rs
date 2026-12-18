@@ -15,6 +15,9 @@ use crate::special::SpecialDomains;
 /// An entry the builder can't accept. Each variant names the offending entry.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PolicyError {
+    /// A group/client/local/route configuration is inconsistent.
+    #[error("invalid policy configuration: {0}")]
+    Config(&'static str),
     /// A list entry isn't a valid domain name.
     #[error("invalid domain {entry:?}: {reason}")]
     BadDomain {
@@ -64,6 +67,7 @@ pub enum PolicyError {
 #[derive(Debug)]
 pub struct PolicyBuilder {
     enabled: bool,
+    groups: Option<crate::ClientGroups>,
     exact_allow: HashSet<Box<str>>,
     exact_deny: HashSet<Box<str>>,
     regex_allow: Vec<String>,
@@ -77,6 +81,7 @@ impl Default for PolicyBuilder {
     fn default() -> Self {
         Self {
             enabled: true,
+            groups: None,
             exact_allow: HashSet::new(),
             exact_deny: HashSet::new(),
             regex_allow: Vec::new(),
@@ -152,6 +157,12 @@ impl PolicyBuilder {
         self
     }
 
+    /// Set source-IP client groups and adlist assignments (otherwise M2 global behavior).
+    pub fn client_groups(&mut self, groups: crate::ClientGroups) -> &mut Self {
+        self.groups = Some(groups);
+        self
+    }
+
     /// Builds the snapshot, compiling the regex lists.
     pub fn build(&self) -> Result<PolicySnapshot, PolicyError> {
         let (gravity, block_mask, allow_mask) = self.gravity.clone().unwrap_or_else(|| {
@@ -163,6 +174,7 @@ impl PolicyBuilder {
         });
         Ok(PolicySnapshot {
             enabled: self.enabled,
+            groups: self.groups.clone(),
             exact_allow: self.exact_allow.clone(),
             exact_deny: self.exact_deny.clone(),
             regex_allow: RegexList::compile("allow", &self.regex_allow)?,

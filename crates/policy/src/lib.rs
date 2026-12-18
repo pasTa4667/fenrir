@@ -11,6 +11,8 @@
 //! reads the snapshot without locks, I/O or allocation. The contract is `SPEC-policy.md`.
 
 mod build;
+mod groups;
+pub use groups::ClientGroups;
 mod regex;
 mod reply;
 mod snapshot;

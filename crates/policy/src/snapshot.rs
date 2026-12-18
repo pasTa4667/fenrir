@@ -64,6 +64,7 @@ impl BlockReason {
 #[derive(Debug)]
 pub struct PolicySnapshot {
     pub(crate) enabled: bool,
+    pub(crate) groups: Option<crate::ClientGroups>,
     pub(crate) exact_allow: HashSet<Box<str>>,
     pub(crate) exact_deny: HashSet<Box<str>>,
     pub(crate) regex_allow: RegexList,
@@ -81,7 +82,7 @@ pub struct PolicySnapshot {
 impl PolicySnapshot {
     /// Decides `qname` (SPEC-policy §2; the first matching step wins). `client` is unused
     /// until M4's groups. Never allocates.
-    pub fn decide(&self, _client: IpAddr, qname: &NameBuf, qtype: u16) -> Decision {
+    pub fn decide(&self, client: IpAddr, qname: &NameBuf, qtype: u16) -> Decision {
         if !self.enabled {
             return Decision::Forward(ForwardReason::Disabled);
         }
@@ -98,8 +99,10 @@ impl PolicySnapshot {
         if self.exact_deny.contains(name) {
             return Decision::Block(BlockReason::ExactDeny);
         }
-        // M2: every adlist applies to every client (no groups before M4).
-        let bits = self.gravity.lookup(name);
+        let bits = match &self.groups {
+            Some(groups) => self.gravity.lookup(name) & groups.lists(client),
+            None => self.gravity.lookup(name),
+        };
         if bits.intersects(&self.allow_mask) {
             return Decision::Forward(ForwardReason::Antigravity);
         }
