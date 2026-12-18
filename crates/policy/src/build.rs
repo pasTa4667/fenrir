@@ -68,6 +68,7 @@ pub enum PolicyError {
 pub struct PolicyBuilder {
     enabled: bool,
     groups: Option<crate::ClientGroups>,
+    locals: Vec<fenrir_dns_wire::LocalRecord>,
     exact_allow: HashMap<Box<str>, u64>,
     exact_deny: HashMap<Box<str>, u64>,
     regex_allow: Vec<String>,
@@ -84,6 +85,7 @@ impl Default for PolicyBuilder {
         Self {
             enabled: true,
             groups: None,
+            locals: Vec::new(),
             exact_allow: HashMap::new(),
             exact_deny: HashMap::new(),
             regex_allow: Vec::new(),
@@ -207,6 +209,50 @@ impl PolicyBuilder {
         Ok(self)
     }
 
+    /// Add a typed local A/AAAA/CNAME/PTR record; full chain validation occurs in build.
+    pub fn local(
+        &mut self,
+        owner: &str,
+        rrtype: u16,
+        value: &str,
+        ttl: u32,
+    ) -> Result<&mut Self, PolicyError> {
+        use fenrir_dns_wire::{LocalData, LocalRecord};
+        let name = NameBuf::from_text(owner).map_err(|reason| PolicyError::BadDomain {
+            entry: owner.into(),
+            reason,
+        })?;
+        if ttl > 86400 || name.as_str().is_empty() {
+            return Err(PolicyError::Config("invalid local record TTL/owner"));
+        }
+        let data = match rrtype {
+            1 | 28 => {
+                let ip: std::net::IpAddr = value
+                    .parse()
+                    .map_err(|_| PolicyError::Config("invalid local IP"))?;
+                if (rrtype == 1) != ip.is_ipv4() {
+                    return Err(PolicyError::Config("local address family mismatch"));
+                }
+                LocalData::Address(ip)
+            }
+            5 | 12 => {
+                let target =
+                    NameBuf::from_text(value).map_err(|reason| PolicyError::BadDomain {
+                        entry: value.into(),
+                        reason,
+                    })?;
+                if rrtype == 5 {
+                    LocalData::Cname(target)
+                } else {
+                    LocalData::Ptr(target)
+                }
+            }
+            _ => return Err(PolicyError::Config("unsupported local RR type")),
+        };
+        self.locals.push(LocalRecord { name, data, ttl });
+        Ok(self)
+    }
+
     /// Builds the snapshot, compiling the regex lists.
     pub fn build(&self) -> Result<PolicySnapshot, PolicyError> {
         let (gravity, block_mask, allow_mask) = self.gravity.clone().unwrap_or_else(|| {
@@ -219,6 +265,7 @@ impl PolicyBuilder {
         Ok(PolicySnapshot {
             enabled: self.enabled,
             groups: self.groups.clone(),
+            locals: crate::local::LocalRecords::compile(&self.locals)?,
             exact_allow: self.exact_allow.clone(),
             exact_deny: self.exact_deny.clone(),
             regex_allow: RegexList::compile("allow", &self.regex_allow)?,

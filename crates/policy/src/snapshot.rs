@@ -65,6 +65,7 @@ impl BlockReason {
 pub struct PolicySnapshot {
     pub(crate) enabled: bool,
     pub(crate) groups: Option<crate::ClientGroups>,
+    pub(crate) locals: crate::local::LocalRecords,
     pub(crate) exact_allow: HashMap<Box<str>, u64>,
     pub(crate) exact_deny: HashMap<Box<str>, u64>,
     pub(crate) regex_allow: RegexList,
@@ -137,6 +138,11 @@ impl PolicySnapshot {
     /// arrived on (`Request.local`), used by the IP modes. Never allocates.
     pub fn blocked_answer(&self, reason: BlockReason, qtype: u16, local: IpAddr) -> BlockedAnswer {
         self.reply.answer(reason, qtype, local)
+    }
+
+    /// A known local owner's precompiled answer, including NODATA; never allocates.
+    pub fn local(&self, name: &NameBuf, qtype: u16) -> Option<&[fenrir_dns_wire::LocalRecord]> {
+        self.locals.get(name, qtype)
     }
 
     /// The reply settings (TTL, EDE) the blocked-reply writer needs.

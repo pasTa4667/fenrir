@@ -12,6 +12,7 @@
 
 mod build;
 mod groups;
+mod local;
 pub use groups::ClientGroups;
 mod regex;
 mod reply;

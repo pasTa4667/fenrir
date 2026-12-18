@@ -1983,19 +1983,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** RED missing local writer/types; GREEN independent hickory decoding verifies CNAME/A TTLs, authoritative NODATA, flags and record cap. Full gate passes.
 
-### - [ ] M4.17 Local record policy
+### - [x] M4.17 Local record policy
 
 **Description:** Local record policy, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Return local A/AAAA/PTR and bounded CNAME chains after documented policy checks; reject cycles/conflicts.
-- [ ] Test pi.hole/configured hostname, wrong-type/unknown behavior and allocation-free lookup.
+- [x] Return local A/AAAA/PTR and bounded CNAME chains after documented policy checks; reject cycles/conflicts.
+- [x] Test pi.hole/configured hostname, wrong-type/unknown behavior and allocation-free lookup.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.14, M4.16. **Files likely touched:** crates/policy/src/{local.rs,build.rs,snapshot.rs}; crates/policy/tests/local.rs.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing builder/local lookup; GREEN local chain/NODATA/PTR setup, cycle/missing-target/family rejection and existing tests; full gate passes.
 
 ### - [ ] M4.18 Conditional forwarding and route isolation
 
