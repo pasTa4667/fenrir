@@ -409,7 +409,7 @@ Full detail is in [`todo.md`](todo.md). The checkpoint letters continue from M2.
 - [x] M3.3 cache: `fenrir-cache`, byte-capped LRU, TTL math
 - [x] M3.4 cache: negative caching (RFC 2308) and what is never cached
 - [x] M3.5 pipeline + daemon: cache path, `[cache]` config
-- [ ] M3.6 testkit: counting allocator + zero-allocation tests (blocked, cache hit)
+- [x] M3.6 testkit: counting allocator + zero-allocation tests (blocked, cache hit)
 
 **Checkpoint K:** a repeated `dig` is answered from the cache with a falling TTL, and the
 blocked and cache-hit paths make zero allocations → push.

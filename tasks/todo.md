@@ -1600,27 +1600,29 @@ it gets the same ID/case/OPT fix-up as a fresh reply. A miss is resolved and sto
 
 **Estimated scope:** M
 
-### - [ ] M3.6 testkit: counting allocator + zero-allocation tests
+### - [x] M3.6 testkit: counting allocator + zero-allocation tests
 
 **Description:** Proves SPEC §7.1.2: blocked and cache-hit answers make no heap allocation.
 
 **Acceptance criteria:**
-- [ ] `testkit::CountingAllocator` (wraps `System`, counts per thread) and
+- [x] `testkit::CountingAllocator` (wraps `System`, counts per thread) and
       `allocations_during(f)`. Its `unsafe impl GlobalAlloc` is the second `unsafe` in the
       workspace, dev-only (decision log)
-- [ ] `crates/pipeline/tests/alloc.rs`: after a warm-up, a blocked query and a cache hit (UDP
+- [x] `crates/pipeline/tests/alloc.rs`: after a warm-up, a blocked query and a cache hit (UDP
       and EDNS client) allocate 0 times; a sanity check shows a miss does allocate
-- [ ] The test fails if the hit path allocates (checked by adding an allocation)
+- [x] The test fails if the hit path allocates (checked by adding an allocation)
 
 **Verification:** `cargo test -p fenrir-pipeline --test alloc`; gate passes.
+
+**Implementation note:** `testkit::CountingAllocator` (const thread-local `Cell<u64>`, `alloc`/`alloc_zeroed`/`realloc` counted), `allocations()`, `allocations_during(f)`. `tests/alloc.rs` installs it, polls `Pipeline::handle` once by hand with `Waker::noop()` (no runtime), after one warm-up run of the same query: blocked (A, AAAA + EDNS/DO) and cache hit (plain, EDNS) make **0 allocations**, a miss makes some. Adding a `vec![..]` to either path fails the test. 20 runs + a release-mode run, no flakes. SPEC §8 lists the dev-only `unsafe` (#71).
 
 **Dependencies:** M3.5. **Files:** `crates/testkit/src/alloc.rs`, `crates/pipeline/tests/alloc.rs`
 
 **Estimated scope:** S
 
 ### - [ ] Checkpoint K: Cache
-- [ ] Gate passes. A repeated `dig` is answered from the cache with a lower TTL
-- [ ] Zero-allocation test passes for blocked and cache-hit paths
+- [x] Gate passes (286 tests). A repeated `dig` is answered from the cache with a lower TTL (M3.5 manual run)
+- [x] Zero-allocation test passes for blocked and cache-hit paths (M3.6)
 - [ ] Felix has reviewed → push, CI green (not pushed in the autonomous run: decision-log #59)
 
 ## Phase L: Numbers

@@ -423,6 +423,8 @@ pub enum ParseError {
 - **`unsafe`:**
   - `unsafe_code = "deny"` workspace-wide.
   - Only `fenrir-blocklist` may opt out, for the memory map, with a `// SAFETY:` comment.
+  - Dev-only exception: `fenrir-testkit`'s counting allocator implements `GlobalAlloc`
+    (forwarding to `System`) for the zero-allocation tests (§9; M3.6, decision-log #71).
   - Anything else needs approval first.
 - **Docs:**
   - Every crate starts with `//!` docs explaining the networking concept and citing RFC sections.
