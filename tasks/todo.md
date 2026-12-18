@@ -2051,19 +2051,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.21 Rate-limit contract
+### - [x] M4.21 Rate-limit contract
 
 **Description:** Rate-limit contract, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Specify shared UDP/TCP source-IP accounting: 1000 queries/60 s, REFUSED and no query-log event.
-- [ ] Specify monotonic fixed-window threshold/full-under-limit-window recovery and bounded safe overflow.
+- [x] Specify shared UDP/TCP source-IP accounting: 1000 queries/60 s, REFUSED and no query-log event.
+- [x] Specify monotonic fixed-window threshold/full-under-limit-window recovery and bounded safe overflow.
 
 **Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
 
 **Dependencies:** M4.1. **Files likely touched:** SPEC-dns-server.md; SPEC-daemon.md; SPEC-pipeline.md.
 
 **Estimated scope:** S (docs only).
+
+**Evidence:** Contract fixes threshold/recovery, shared transport state, bounded saturation and not-logged refusal before code.
 
 ### - [ ] M4.22 Bounded rate-limit state machine
 
