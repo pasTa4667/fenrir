@@ -601,6 +601,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "fenrir-query-log"
+version = "0.1.0"
+dependencies = [
+ "fenrir-dns-server",
+ "fenrir-dns-wire",
+ "fenrir-pipeline",
+ "fenrir-policy",
+ "fenrir-store",
+ "fenrir-testkit",
+ "thiserror",
+ "tokio",
+]
+
+[[package]]
 name = "fenrir-store"
 version = "0.1.0"
 dependencies = [

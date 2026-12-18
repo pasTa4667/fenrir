@@ -1,0 +1,20 @@
+[package]
+name = "fenrir-query-log"
+description = "Bounded query intake, ring, statistics and batch persistence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+[dependencies]
+fenrir-dns-wire.workspace = true
+fenrir-dns-server.workspace = true
+fenrir-pipeline.workspace = true
+fenrir-policy.workspace = true
+fenrir-store.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
+[dev-dependencies]
+fenrir-testkit.workspace = true
+[lints]
+workspace = true

@@ -1863,19 +1863,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Evidence:** Contract cross-checked against runtime ownership, fixed-size events, A6, store batch API and no-block/no-allocation requirements.
 
-### - [ ] M4.10 Bounded intake, ring and interning
+### - [x] M4.10 Bounded intake, ring and interning
 
 **Description:** Bounded intake, ring and interning, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Non-blocking intake drops/counts overflow and does not allocate on blocked/local/cache-hit paths.
-- [ ] Unique-name/client churn stays within byte/entry caps; ring/pending references prevent premature ID reuse.
+- [x] Non-blocking intake drops/counts overflow and does not allocate on blocked/local/cache-hit paths.
+- [x] Unique-name/client churn stays within byte/entry caps; ring/pending references prevent premature ID reuse.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.9. **Files likely touched:** crates/query-log/{Cargo.toml,src/lib.rs,src/ring.rs,tests/ring.rs}; Cargo.toml.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing Log/Limits; GREEN bounded churn, pending-ID lifetime, closure, invalid config and repeated intake wrap/full zero-allocation checks. Full gate passes.
 
 ### - [ ] M4.11 Counters and top-N sketch
 
