@@ -498,7 +498,7 @@ Acceptance criteria, verification, dependencies and likely files are in `todo.md
 - [x] M4.2 Store migrations
 - [x] M4.3 Store writer and managed entities
 - [x] M4.4 Store history batches and retention
-- [ ] M4.5 Gravity contract
+- [x] M4.5 Gravity contract
 - [ ] M4.6 Gravity parsers
 - [ ] M4.7 Conditional adlist downloads
 - [ ] M4.8 Compile and publish gravity candidates

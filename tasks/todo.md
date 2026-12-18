@@ -1773,19 +1773,21 @@ are in plan §12. Split before coding if a task exceeds ~300 changed lines or fi
 
 **Evidence:** schema/entity/writer/history tests and full macOS gate pass; no deployment database touched.
 
-### - [ ] M4.5 Gravity contract
+### - [x] M4.5 Gravity contract
 
 **Description:** Gravity contract, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Specify IDNA hosts/plain/ABP-subset parsing, bounds and existing local-file compatibility.
-- [ ] Specify conditional downloads, last-good copies, time/body/redirect limits and atomic publication.
+- [x] Specify IDNA hosts/plain/ABP-subset parsing, bounds and existing local-file compatibility.
+- [x] Specify conditional downloads, last-good copies, time/body/redirect limits and atomic publication.
 
 **Verification:** Cross-check SPEC §1.2/§6/§7/§10 and existing interfaces before code.
 
 **Dependencies:** M4.1. **Files likely touched:** SPEC-gravity.md; SPEC-daemon.md; SPEC-blocklist.md.
 
 **Estimated scope:** S (docs only).
+
+**Implementation evidence:** SPEC-gravity defines exact accepted formats, IDNA, source/line/entry bounds, conditional validators and atomic last-good cache/candidate publication; checked against SPEC blocking semantics and existing blocklist writer.
 
 ### - [ ] M4.6 Gravity parsers
 
