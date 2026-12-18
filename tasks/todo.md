@@ -2155,19 +2155,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.27 M4 end-to-end parity regressions
+### - [x] M4.27 M4 end-to-end parity regressions
 
 **Description:** M4 end-to-end parity regressions, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Prove per-client lists/manual scopes/default/allow precedence, local records and conditional forwarding.
-- [ ] Loopback/fakes prove CNAME cache/swap/client parity, durable history, retention, no logged limits and live updates.
+- [x] Prove per-client lists/manual scopes/default/allow precedence, local records and conditional forwarding.
+- [x] Loopback/fakes prove CNAME cache/swap/client parity, durable history, retention, no logged limits and live updates.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.23, M4.25, M4.26. **Files likely touched:** crates/fenrir/tests/{groups.rs,local.rs,routes.rs,cname.rs,history.rs}.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** Real dual-stack UDP clients prove default/kids gravity/manual scopes, local answers, conditional routes, and shared raw CNAME cache isolation. Removing group intersection makes the integration test fail (mutation restored). Real logging sink remains zero-allocation inside blocked/local/cache handlers including full-queue drops. Production restart/update/retention tests pass with full gate.
 
 ### - [ ] M4.28 M4 runtime demo, benchmarks and closeout
 

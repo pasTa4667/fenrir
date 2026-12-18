@@ -16,6 +16,9 @@ tokio.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 [dev-dependencies]
+arc-swap.workspace = true
+fenrir-cache.workspace = true
+fenrir-upstream.workspace = true
 fenrir-testkit.workspace = true
 [lints]
 workspace = true

@@ -607,12 +607,15 @@ dependencies = [
 name = "fenrir-query-log"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
+ "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
  "fenrir-pipeline",
  "fenrir-policy",
  "fenrir-store",
  "fenrir-testkit",
+ "fenrir-upstream",
  "thiserror",
  "tokio",
  "tracing",
