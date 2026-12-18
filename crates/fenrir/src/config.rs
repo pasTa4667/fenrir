@@ -67,6 +67,8 @@ impl CacheConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct StorageConfig {
+    /// Optional first-start managed entity TOML; never reapplied after a successful seed.
+    pub seed: Option<PathBuf>,
     /// Holds `gravity.bin`; created at startup if missing.
     pub data_dir: PathBuf,
 }
@@ -75,6 +77,7 @@ impl Default for StorageConfig {
     fn default() -> Self {
         Self {
             data_dir: PathBuf::from("/var/lib/fenrir"),
+            seed: None,
         }
     }
 }
@@ -215,6 +218,12 @@ const MAX_BLOCK_TTL: u32 = 86_400;
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct ServerConfig {
+    /// Allowed queries per client window (0 explicitly disables rate limiting).
+    pub rate_count: u32,
+    /// Rate-window seconds.
+    pub rate_interval_secs: u64,
+    /// Active rate-limit client cap.
+    pub rate_clients: usize,
     /// Addresses to serve DNS on, over UDP and TCP.
     pub listen: Vec<SocketAddr>,
     /// UDP queries handled at once.
@@ -240,6 +249,9 @@ impl Default for ServerConfig {
             udp_in_flight: 512,
             tcp_connections: 64,
             tcp_idle_timeout_ms: 10_000,
+            rate_count: 1000,
+            rate_interval_secs: 60,
+            rate_clients: 4096,
             max_udp_payload: 1232,
             extra_networks: Vec::new(),
         }
@@ -365,6 +377,9 @@ impl Config {
     /// Makes relative paths relative to `dir` (`join` keeps absolute ones as they are).
     fn resolve_paths(&mut self, dir: &Path) {
         self.storage.data_dir = dir.join(&self.storage.data_dir);
+        if let Some(seed) = &mut self.storage.seed {
+            *seed = dir.join(&*seed);
+        }
         for list in &mut self.blocking.adlists {
             list.path = dir.join(&list.path);
         }
@@ -379,6 +394,12 @@ impl Config {
 
     fn validate(&self) -> anyhow::Result<()> {
         let (s, u) = (&self.server, &self.upstream);
+        fenrir_dns_server::RateLimit::new(fenrir_dns_server::RateOptions {
+            count: s.rate_count,
+            interval: Duration::from_secs(s.rate_interval_secs),
+            clients: s.rate_clients,
+        })
+        .map_err(anyhow::Error::msg)?;
         ensure!(!s.listen.is_empty(), "server.listen must not be empty");
         ensure!(
             s.udp_in_flight >= 1,

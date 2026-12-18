@@ -502,8 +502,11 @@ dependencies = [
  "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
+ "fenrir-gravity",
  "fenrir-pipeline",
  "fenrir-policy",
+ "fenrir-query-log",
+ "fenrir-store",
  "fenrir-testkit",
  "fenrir-upstream",
  "hickory-proto",
@@ -620,6 +623,7 @@ name = "fenrir-store"
 version = "0.1.0"
 dependencies = [
  "rusqlite",
+ "serde",
  "thiserror",
  "tokio",
 ]

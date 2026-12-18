@@ -11,6 +11,8 @@ mod blocking;
 pub mod config;
 mod daemon;
 mod lists;
+mod managed;
+pub use managed::{ManagedStartup, managed_policy, open_managed};
 
 pub use blocking::build_policy;
 pub use config::Config;

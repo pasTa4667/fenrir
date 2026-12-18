@@ -23,6 +23,36 @@ use crate::lists::parse_list;
 /// The compiled blocklist's file name in the data directory.
 const GRAVITY_FILE: &str = "gravity.bin";
 
+pub(crate) fn policy_settings(config: &Config) -> PolicyBuilder {
+    let blocking = &config.blocking;
+    let mut policy = PolicyBuilder::new();
+    policy
+        .enabled(blocking.enabled)
+        .special(SpecialDomains {
+            mozilla_canary: blocking.special.mozilla_canary,
+            icloud_private_relay: blocking.special.icloud_private_relay,
+            designated_resolver: blocking.special.designated_resolver,
+        })
+        .reply(ReplySettings {
+            mode: match blocking.mode {
+                BlockingModeConfig::Null => BlockingMode::Null,
+                BlockingModeConfig::Ip => BlockingMode::Ip,
+                BlockingModeConfig::IpNodataAaaa => BlockingMode::IpNodataAaaa,
+                BlockingModeConfig::NxDomain => BlockingMode::NxDomain,
+                BlockingModeConfig::NoData => BlockingMode::NoData,
+            },
+            force4: blocking.force4,
+            force6: blocking.force6,
+            ttl: blocking.ttl,
+            ede: match blocking.ede {
+                EdeConfig::None => EdeSetting::None,
+                EdeConfig::Code => EdeSetting::Code,
+                EdeConfig::Text => EdeSetting::Text,
+            },
+        });
+    policy
+}
+
 /// Compiles the configured list files into `<data_dir>/gravity.bin`, maps it, and builds
 /// the policy snapshot. Fails on a missing list file or an invalid manual entry.
 pub fn build_policy(config: &Config) -> anyhow::Result<Arc<ArcSwap<PolicySnapshot>>> {
@@ -62,32 +92,8 @@ pub fn build_policy(config: &Config) -> anyhow::Result<Arc<ArcSwap<PolicySnapsho
     let list = Blocklist::open(&path).with_context(|| format!("opening {}", path.display()))?;
     let entries = list.len();
 
-    let mut policy = PolicyBuilder::new();
-    policy
-        .enabled(blocking.enabled)
-        .gravity(Arc::new(list), block, allow)
-        .special(SpecialDomains {
-            mozilla_canary: blocking.special.mozilla_canary,
-            icloud_private_relay: blocking.special.icloud_private_relay,
-            designated_resolver: blocking.special.designated_resolver,
-        })
-        .reply(ReplySettings {
-            mode: match blocking.mode {
-                BlockingModeConfig::Null => BlockingMode::Null,
-                BlockingModeConfig::Ip => BlockingMode::Ip,
-                BlockingModeConfig::IpNodataAaaa => BlockingMode::IpNodataAaaa,
-                BlockingModeConfig::NxDomain => BlockingMode::NxDomain,
-                BlockingModeConfig::NoData => BlockingMode::NoData,
-            },
-            force4: blocking.force4,
-            force6: blocking.force6,
-            ttl: blocking.ttl,
-            ede: match blocking.ede {
-                EdeConfig::None => EdeSetting::None,
-                EdeConfig::Code => EdeSetting::Code,
-                EdeConfig::Text => EdeSetting::Text,
-            },
-        });
+    let mut policy = policy_settings(config);
+    policy.gravity(Arc::new(list), block, allow);
     for name in &blocking.allow {
         policy.allow_exact(name).context("in blocking.allow")?;
     }

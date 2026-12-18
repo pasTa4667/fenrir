@@ -2103,19 +2103,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.24 Daemon managed-state bootstrap
+### - [x] M4.24 Daemon managed-state bootstrap
 
 **Description:** Daemon managed-state bootstrap, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Open storage/load managed state off-runtime; document non-destructive idempotent TOML/local-list seeding.
-- [ ] Build full snapshot/routes before serving; restart preserves managed entities rather than overwriting them.
+- [x] Open storage/load managed state off-runtime; document non-destructive idempotent TOML/local-list seeding.
+- [x] Build full snapshot/routes before serving; restart preserves managed entities rather than overwriting them.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.3, M4.15, M4.17, M4.18. **Files likely touched:** fenrir {config.rs,daemon.rs,blocking.rs}; tests/managed.rs; SPEC-daemon.md.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing open_managed; GREEN one-time seed, persisted edits/reopen, exclusive-lock refusal and policy validation. Full gate passes; production lifecycle wiring follows M4.26.
 
 ### - [ ] M4.25 Daemon gravity update and hot swap
 

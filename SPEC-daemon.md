@@ -293,3 +293,28 @@ negative_max_ttl = 3600 # s, cap on an NXDOMAIN/NODATA entry's lifetime (RFC 230
 Every value is valid (0 disables, or makes every entry of that kind uncacheable), so there is
 no extra validation. `Daemon::bind` builds `Cache::new` from it and passes it to
 `Pipeline::with_cache`. The startup log line `forwarding` gains `cache_bytes`.
+
+## 12. M4 managed startup and lifecycle
+
+Production serve acquires an exclusive std File lock on data_dir/daemon.lock before
+opening the writer. Offline gravity update uses the same lock; do not remove the lock
+file (the lock is on its inode). Seed entities once from old blocking TOML, or optional
+[storage] seed = "managed.toml". Later restarts load SQLite, never overwrite managed state.
+The seed file has arrays groups/adlists/clients/domains/records/routes matching SPEC-store;
+group membership uses integer bit masks (1 = default, 2 = group 1). Omitted arrays are empty
+except the default group. Resolve source paths relative to the seed file. URL sources
+remain HTTP(S) URLs, never interpreted as filesystem paths. Never write arbitrary SQL.
+
+Seed parsing, SQLite reads, snapshots and file work occur before the runtime or on
+blocking workers. Preserve the existing config's blocking mode/special switches. New
+server keys rate_count=1000, rate_interval_secs=60, rate_clients=4096 validate before bind.
+[maintenance] hostname="fenrir", gravity_interval_secs=86400, flush_interval_secs=60,
+retention_days=30, query_ring=100000 expose lifecycle limits. Nonzero bounded values;
+rate_count=0 explicitly disables only the rate limiter for benchmarks.
+
+Startup maps valid last-good gravity without a network request; with none, compile the
+initial sources before binding. Scheduled updates download asynchronously, read/compile/
+validate off-runtime and swap a complete snapshot while serving. Failure preserves active
+policy. Shutdown stops listeners, waits up to 2 seconds for admitted handlers, closes/
+drains query logging, joins its writer off-runtime and reports final flush errors.
+M5's SIGHUP/API/systemd/auth are not added here.
