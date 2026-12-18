@@ -13,6 +13,8 @@
 #![deny(clippy::indexing_slicing)]
 
 mod blocked;
+mod local;
+pub use local::{LocalData, LocalRecord, write_local};
 mod edns;
 mod header;
 mod key;

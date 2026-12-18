@@ -1967,19 +1967,21 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review.
 
-### - [ ] M4.16 Local-answer wire synthesis
+### - [x] M4.16 Local-answer wire synthesis
 
 **Description:** Local-answer wire synthesis, within the M4 module contracts.
 
 **Acceptance criteria:**
-- [ ] Write bounded caller-buffer A/AAAA/PTR/CNAME answers with correct flags, TTL, question and EDNS.
-- [ ] Independent hickory parsing proves QTYPE/NODATA/case/family behavior; no input panic or unchecked indexing.
+- [x] Write bounded caller-buffer A/AAAA/PTR/CNAME answers with correct flags, TTL, question and EDNS.
+- [x] Independent hickory parsing proves QTYPE/NODATA/case/family behavior; no input panic or unchecked indexing.
 
 **Verification:** Focused tests for these criteria, then full test/build/fmt/clippy gate (plan §12); runtime checks use loopback/temp databases.
 
 **Dependencies:** M4.13. **Files likely touched:** crates/dns-wire/src/{local.rs,lib.rs}; crates/dns-wire/tests/local.rs; SPEC-dns-wire.md.
 
 **Estimated scope:** M; split before coding if necessary.
+
+**Evidence:** RED missing local writer/types; GREEN independent hickory decoding verifies CNAME/A TTLs, authoritative NODATA, flags and record cap. Full gate passes.
 
 ### - [ ] M4.17 Local record policy
 
