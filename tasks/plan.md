@@ -5,14 +5,17 @@
 > Checkpoints K–L approved; existing commits pushed through `d0e533b` before M4 planning.
 > **M4 software complete: M4.1–M4.28 and checkpoints M–T done.** macOS/Linux gates,
 > real-adlist/per-client/restart demos, both 10-minute fuzz runs and static ARM64-musl
-> runtime checks pass. See `bench/results/2026-12-18-M4.md`. Physical-Pi tests deferred;
-> M5 untouched. M4 commits are local, not pushed.
+> runtime checks pass. See `bench/results/2026-12-18-M4.md`. Physical-Pi tests deferred.
+> M4 is pushed (`c94b950`) and hosted CI is green on it.
+> **M5 (§13) is approved, with the condition to keep it small.** Its docs (M5.1) are
+> done, and no code is written yet. **M7 (§14) is planned, not approved** (Gate G7). M6 (DHCP) is skipped for
+> now; M8 and M9 are not planned yet.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
 > Detailed tasks are in [`todo.md`](todo.md). This plan covers **M1 (done) and M2 in detail**
-> (§10, after Gate G2 on 2026-12-17), **M3 in §11 and M4 in §12**. M5–M9 get planned
-> after M4. Physical-Pi measurements remain a separate deferred follow-up, not a passed test.
+> (§10, after Gate G2 on 2026-12-17), **M3 in §11, M4 in §12, M5 in §13 and M7 in §14**.
+> Physical-Pi measurements remain a separate deferred follow-up, not a passed test.
 
 ## 1. Overview
 
@@ -257,7 +260,9 @@ Outline (about 18 tasks):
 **Demo:** gravity built from real adlists, per-client blocking, query history survives a restart.
 
 ### M5–M9
-Planned after M4 (api, cli, systemd/privilege drop, dhcp, encrypted upstream, recursor, dnssec).
+M5 (api, cli, service) is planned in §13 and M7 (encrypted upstream) in §14. M6 (DHCP) is
+skipped for now: it's only needed if the router can't hand out Fenrir as the DNS server. M8
+(recursor) and M9 (DNSSEC) are planned when they come up.
 
 ## 10. M2 plan (Gate G2 passed 2026-12-17)
 
@@ -565,3 +570,211 @@ for 10 minutes and record Mac/Linux and cross-compile evidence, not substitute P
 When a physical Pi Zero 2 W exists and Felix authorizes commands on it, resume the M3
 runbook: link recorded, idle/1M-list RSS, startup, cache-hit/blocked loads and idle CPU.
 This is outside this autonomous M4 run and is not an implemented/passing test.
+
+## 13. M5 plan: Operable (Gate G5 passed)
+
+> **Approved by Felix, with one condition: keep it small.** M5.1, the docs, is done and approved. It
+> cut the plan from 21 tasks to 15 (§13.3). No code is written yet.
+
+### 13.1 Goal and scope
+
+Fenrir runs as a systemd service on port 53 and is managed entirely through its CLI, which talks to an
+HTTP API in the daemon. Today, changing a list after the first start means editing SQLite by hand,
+because the seed file is imported only once.
+
+- **In scope:** crate `api`, the CLI, SIGHUP reload, the systemd unit.
+- **Out of scope:** web UI, remote access to the API (use SSH), DHCP, any SQLite schema change.
+- **No Pi needed.** The service is proven on a Debian ARM64 VM (OrbStack is installed). "Runs as a
+  service on the Pi" and every Pi measurement stay deferred (§12.6).
+- **Size limit:** the tasks add up to about 1,500 lines of Rust without tests; 1,800 is a hard stop.
+  For comparison, the workspace has about 12,000 lines in `src/` today, inline tests included.
+
+### 13.2 Gate G5 outcome (approved by Felix)
+
+| # | Decision |
+|---|---|
+| G5-1 | On the same machine the CLI uses a token file, so `sudo fenrir …` needs no password |
+| G5-2, G5-3 | **Password login dropped** after the docs review. Remote use goes through SSH |
+| G5-4 | Reading needs the token too |
+| G5-5 | The API listens on `127.0.0.1:8053` only. Without a remote login, there's no LAN option |
+| G5-6 | Dependencies: `axum`, `serde_json`, and the `nix` feature `user` |
+| G5-7 | Pausing blocking is in |
+
+### 13.3 What M5.1 cut to keep it small
+
+| Cut | Instead |
+|---|---|
+| About 20 REST routes with their own types | One `POST /api/edit` with one `Edit` enum. The store's types are the JSON types |
+| Dropping root privileges after binding | `serve` refuses to run as root; the systemd unit never needs it |
+| Readiness message to systemd | Not needed: DNS starts before any download |
+| Reloading every setting | SIGHUP reloads `[upstream]` and `[blocking]`. The rest needs a restart |
+| Offline `gravity update` | The daemon updates by itself and on request |
+| Paging, error codes, separate `stats` and `status` | A row limit, plain messages, one overview |
+| Finding the exact line in a list for `fenrir query` | The list's name, which the gravity file already knows |
+| Password login, sessions and a LAN listener | SSH: `ssh pi sudo fenrir status` |
+
+### 13.4 Problems found in the current code
+
+1. **Edits would be undone.** The scheduled gravity update publishes a policy built from the state at
+   startup, so a change made through the API would vanish at the next daily update. → M5.2
+2. **The first start can fail for good. This is a bug today.** Without `gravity.bin`, `serve`
+   downloads the lists *before* it opens port 53, and exits if one download fails. A Pi that uses
+   itself as DNS server could never start. One dead list without a saved copy also fails every later
+   update. → M5.3
+3. **Routes are fixed at startup.** A route added at runtime would match in the policy but find no
+   resolver. → M5.4
+
+### 13.5 Task list
+
+Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
+
+**Phase U: Live state**
+- [x] M5.1 `SPEC-api.md`, ADR-009, amendments
+- [ ] M5.2 One owner for live state ⚠
+- [ ] M5.3 Start and update despite failing adlists
+- [ ] M5.4 Swap routes and upstreams while serving
+
+**Phase V: API and first commands**
+- [ ] M5.5 API with the local token ⚠ (security)
+- [ ] M5.6 CLI: `status`, `allow` and `deny`
+
+**Phase W: Management**
+- [ ] M5.7 CLI: adlists and `gravity update`
+- [ ] M5.8 CLI: groups, clients, records and routes
+- [ ] M5.9 `fenrir query`: why is this blocked?
+
+**Phase X: Visibility**
+- [ ] M5.10 Numbers in `fenrir status`
+- [ ] M5.11 `fenrir log tail` and `log search`
+- [ ] M5.12 `fenrir blocking off --for 5m`
+
+**Phase Y: Service**
+- [ ] M5.13 `check-config` and SIGHUP
+- [ ] M5.14 systemd unit and install guide
+- [ ] M5.15 VM run and M5 closeout
+
+### 13.6 Dependency graph
+
+```
+M5.1 ── M5.2 ─┬─ M5.3 ─────────────────────┐
+              ├─ M5.4 ───────────────┐     │                   ◆ U
+              └─ M5.5 ── M5.6 ─┐     │     │                   ◆ V
+      M5.6 ─┬─ M5.7 (+5.3) ─┬─ M5.9
+            ├─ M5.8 (+5.4) ─┘                                  ◆ W
+            ├─ M5.10 ── M5.11
+            └─ M5.12                                           ◆ X
+      M5.4 ── M5.13 ── M5.14 ── M5.15 (after all)              ◆ Y
+```
+
+### 13.7 Checkpoints
+
+| Checkpoint | Tasks | Required evidence |
+|---|---|---|
+| U: Live state | 1–4 | Edits survive an update; a first start with dead lists serves DNS; route swap loses nothing |
+| V: First commands | 5–6 | Rules managed on a running daemon; no route answers without a token |
+| W: Management | 7–9 | Every managed entity can be changed while serving |
+| X: Visibility | 10–12 | Status, tail and search match the queries sent |
+| Y: M5 done | 13–15 | Service life cycle on the VM, benchmarks, fuzzing, static build, line count |
+
+### 13.8 Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| M5 grows past its purpose | High | The size limit above, checked at every checkpoint |
+| A misbehaving local program slows DNS through the API, since both share one thread | Med | Limits from the first endpoint on (M5.5); measured in M5.15 |
+| An edit is saved but not published, or the reverse | High | One owner, validate before saving, failure tests (M5.2) |
+| A leaked or guessed token | Med | Loopback only, a 256-bit token, a test that walks every route |
+| History search is slow on an SD card | Med | 5 s limit. An index would be a schema change, so ask first |
+
+## 14. M7 plan: Encrypted upstream (awaiting Gate G7)
+
+### 14.1 Goal and scope
+
+Queries from Fenrir to its upstream resolvers travel over DNS-over-TLS (DoT, RFC 7858, port
+853) or DNS-over-HTTPS (DoH, RFC 8484, HTTP/2 on port 443), with the server's certificate
+checked. The ISP can no longer read or change them. Quad9 still sees them.
+
+- **In scope:** new crate `encrypted-upstream`, config, padding, closing plaintext leaks.
+- **Out of scope:** serving DoT/DoH to clients, DNS-over-QUIC, discovering encrypted resolvers
+  automatically (DDR), encrypting conditional routes. Home routers don't speak DoT, so
+  `*.fritz.box` queries to the router stay plaintext **inside the LAN**.
+- **Order:** after M5. It reuses M5.4's upstream swap, M5.10's status and M5.15's VM.
+- **Keep it small,** like M5. M7.1 sets a size limit and cuts what isn't needed.
+
+### 14.2 Gate G7: decisions for Felix
+
+| # | Question | Recommendation |
+|---|---|---|
+| G7-1 | If the encrypted connection fails, fall back to plaintext? | **Never.** Clients get SERVFAIL and the CLI says why. A silent fallback would let anyone who blocks port 853 read everything (RFC 8310 calls this the strict profile) |
+| G7-2 | What is the default upstream after M7? | DoT to Quad9. Plaintext stays available when configured. **This changes D2's default**, so decide it at Checkpoint AA, with the numbers |
+| G7-3 | How is it written in the config? | `"9.9.9.9"` stays plaintext; `"tls://9.9.9.9#dns.quad9.net"`; `"https://dns.quad9.net/dns-query#9.9.9.9"`. The IP is required, so Fenrir never needs DNS to find its DNS server |
+| G7-4 | New direct dependencies | `tokio-rustls` (listed in SPEC §3) without defaults, feature `tls12`; `rustls-platform-verifier` for the system's trusted certificates. Both are already in `Cargo.lock` through `reqwest` |
+| G7-5 | Interface change | `UpstreamError` gains a `Tls` variant, so certificate problems show up as such instead of as I/O errors |
+| G7-6 | Do we need both DoT and DoH? | **Start with DoH only.** The HTTP client already in the project handles connection reuse, parallel queries and certificates, so the hand-written connection code (M7.4) goes away. DoT can follow if you want to learn it. If yes, G7-2's default becomes DoH |
+
+### 14.3 Traps this plan handles
+
+1. **Handshake longer than the timeout.** The per-attempt timeout adapts to the measured
+   round-trip time and can drop to 200 ms. A reused connection answers in one round trip, but a
+   new one needs about three. If each timed-out attempt killed its handshake, a slow link could
+   never reconnect. → The connection lives in its own task and outlives the attempt (M7.4).
+2. **Servers close idle connections.** The next query then hits a dead connection. That isn't an
+   upstream failure: retry once on a new connection without counting it against the upstream's
+   health (M7.4).
+3. **Wrong clock after boot.** A Pi has no battery-backed clock. If its time is too far off,
+   certificates look invalid, so DNS fails, so the time server's name can't be resolved, so the
+   clock is never fixed. → M7.8 settles and tests a way out.
+4. **Plaintext leaks elsewhere.** Adlist downloads look up their hostnames through the system
+   resolver, which may be the router. → M7.8 sends those lookups through Fenrir's own upstream.
+5. **Message length gives names away.** Encrypted queries are padded to 128-byte steps (RFC
+   8467). Padding in replies is removed before caching, because plaintext clients shouldn't get
+   it and it would waste cache space (M7.2).
+6. **DoH answers may already be old.** HTTP caches add an `Age` header, which has to be
+   subtracted from the TTLs (RFC 8484 §5.1) (M7.6).
+
+### 14.4 Task list
+
+**Phase Z: DoT**
+- [ ] M7.1 `SPEC-encrypted-upstream.md`, ADR-010, amendments
+- [ ] M7.2 dns-wire: pad queries, remove padding from replies
+- [ ] M7.3 DoT: one verified exchange ⚠ (security)
+- [ ] M7.4 DoT: connection reuse and pipelining ⚠
+- [ ] M7.5 Daemon: `tls://` upstreams
+
+**Phase AA: DoH and leaks**
+- [ ] M7.6 DoH transport
+- [ ] M7.7 Daemon: `https://` upstreams, protocol in stats
+- [ ] M7.8 Close plaintext leaks, survive a wrong clock
+
+**Phase AB: Close M7**
+- [ ] M7.9 Packet capture and live checks on the VM
+- [ ] M7.10 M7 closeout
+
+### 14.5 Dependency graph
+
+```
+M7.1 ─┬─ M7.2 ─────────┐
+      └─ M7.3 ── M7.4 ─┴─ M7.5 (+M5.4, M5.10)                  ◆ Z
+         M7.3 ── M7.6 (+M7.2) ── M7.7 (+M7.5) ── M7.8           ◆ AA
+                                 M7.8 ── M7.9 ── M7.10          ◆ AB
+```
+
+M7.2 is independent of M7.3–M7.4, and M7.6 of M7.4.
+
+### 14.6 Checkpoints
+
+| Checkpoint | Tasks | Required evidence |
+|---|---|---|
+| Z: DoT | 1–5 | `dig` answered over DoT; a wrong certificate gives SERVFAIL and **zero** plaintext packets |
+| AA: DoH, no leaks | 6–8 | Same for DoH; adlist lookups go through the encrypted upstream; wrong-clock boot recovers. Felix decides G7-2 |
+| AB: M7 done | 9–10 | `tcpdump` on the VM shows only 853/443 to the internet; latency numbers; fuzzing; static build |
+
+### 14.7 Risks
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| Certificate checks accidentally weakened | High | No "skip verification" option exists. Tests: unknown CA, wrong name, expired, plaintext server on the TLS port |
+| Pipelining gives a client someone else's answer | High | Match both ID and question (as today); a reply that matches no waiter is dropped and counted; property test with shuffled replies |
+| Extra latency after idle periods | Med | Reuse, TLS session resumption, measured in M7.10. No keep-alive timer (SPEC §7.1.5) |
+| No trusted certificates on a minimal Linux | Med | Clear startup error naming `ca-certificates`; checked on the VM |
+| Some networks block port 853 | Low | DoH on 443 is the documented alternative |

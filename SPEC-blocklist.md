@@ -247,3 +247,9 @@ makes the directory owned by the `fenrir` user.
 5. **`lookup` returns an `AdlistSet` by value** (128 B, Copy): the OR of all matches.
    Policy tests it against its masks.
 6. **The builder takes normalized names** and only rejects obvious violations (§2, §4).
+
+## 10. M5 addition
+
+`Blocklist::adlists() -> AdlistSet`: the union of the file's set table, i.e. every adlist with at
+least one entry. The daemon uses it to pick free adlist IDs (SPEC-daemon §13.2). Written for M5.1,
+approved by Felix.

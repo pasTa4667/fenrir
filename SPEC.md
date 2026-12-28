@@ -135,8 +135,8 @@ was written and are pinned by `Cargo.lock`.
 | tokio | 1.54 | Async runtime (`current_thread` on the hot path), UDP/TCP, timers | most |
 | hickory-proto | 0.26 (`default-features = false, features = ["std"]`; `dnssec-ring` at M9) | Record types, building non-hot-path responses, **test oracle** | dns-wire, recursor, dnssec |
 | socket2 | 0.6 | Socket options (`SO_REUSEPORT`, `IPV6_V6ONLY`, buffer sizes) | dns-server, upstream, dhcp |
-| nix | 0.32 | `recvmsg`/`sendmsg` + control messages (`IP_PKTINFO`), privilege drop | dns-server, dhcp, fenrir |
-| rand | 0.10 | CSPRNG for query IDs and source ports | upstream |
+| nix | 0.32 | `recvmsg`/`sendmsg` + control messages (`IP_PKTINFO`), root check | dns-server, dhcp, fenrir |
+| rand | 0.10 | CSPRNG for query IDs, source ports and the API token | upstream, fenrir |
 | xxhash-rust | 0.8 (xxh3) | Stable 64-bit domain hash for the compiled blocklist file | blocklist |
 | memmap2 | 0.9 | Memory-maps the compiled blocklist | blocklist |
 | arc-swap | 1.9 | Lock-free hot swap of the policy snapshot | policy, pipeline |
@@ -144,6 +144,7 @@ was written and are pinned by `Cargo.lock`.
 | idna | 1.1 | Normalizes internationalized domains to punycode | gravity, api |
 | rusqlite | 0.43 (`bundled`) | SQLite persistence | store |
 | axum | 0.8 | HTTP API server | api |
+| serde_json | 1.0 | API and CLI JSON | api, fenrir |
 | reqwest | 0.13 (`default-features = false`, `rustls-no-provider`, `http2`) | HTTP client: list downloads, CLI → API, DoH | gravity, fenrir, encrypted-upstream |
 | rustls / tokio-rustls | 0.23 / 0.26 (AWS-LC provider; hybrid PQ + classical TLS) | TLS for DoT, DoH and downloads | encrypted-upstream, gravity |
 | ring | 0.17 | Crypto primitives for DNSSEC signature checks | dnssec |
@@ -163,6 +164,8 @@ was written and are pinned by `Cargo.lock`.
 - M4 (approved autonomous plan): rusqlite: `bundled`; idna: defaults;
   reqwest: no defaults, `rustls-no-provider`, `http2`; rustls: no defaults, `aws_lc_rs`, `std`,
   `tls12` (ADR-006). tokio `sync` also serves the store's async acknowledgements.
+- M5 (approved at Gate G5): axum: no defaults, `http1`, `json`, `query`, `tokio`. serde_json:
+  defaults. nix: also `user`
 
 **Dev tools:**
 - Crates: proptest 1.12, criterion 0.8, libfuzzer-sys 0.4 (in `fuzz/` only, required by cargo-fuzz).
@@ -196,10 +199,10 @@ dig @127.0.0.1 -p 1053 example.com A
 dig @127.0.0.1 -p 1053 +tcp example.com AAAA
 
 # CLI (talks to a running daemon's API)
-cargo run -p fenrir -- gravity update
-cargo run -p fenrir -- stats
-cargo run -p fenrir -- log tail --client 192.168.1.23
-cargo run -p fenrir -- deny add --regex '(^|\.)doubleclick\.net$'
+cargo run -p fenrir -- --config deploy/fenrir.dev.toml status   # all commands: SPEC-api §9
+cargo run -p fenrir -- --config deploy/fenrir.dev.toml gravity update
+cargo run -p fenrir -- --config deploy/fenrir.dev.toml log tail --client 192.168.1.23
+cargo run -p fenrir -- --config deploy/fenrir.dev.toml deny add --regex '(^|\.)doubleclick\.net$'
 
 # Tests that need internet access (opt-in, never in the default run)
 cargo test --workspace -- --ignored
@@ -271,7 +274,8 @@ fenrir/
 | `/var/lib/fenrir/fenrir.db` | Managed entities: adlists, domains (allow/deny), groups, clients, local records, DHCP leases | on change |
 | `/var/lib/fenrir/queries.db` | Query history and long-term stats. Retention **30 days** (configurable), pruned once a day | one batch per flush interval |
 | `/var/lib/fenrir/gravity.bin` | Compiled blocklist, memory-mapped | each gravity update |
-| `/var/lib/fenrir/lists/<id>.txt` | Last downloaded copy of each adlist, plus ETag (for conditional requests and "which list contains X?") | each gravity update |
+| `/var/lib/fenrir/lists/` | Last good copy of each adlist, plus its ETag for conditional requests | each gravity update |
+| `/var/lib/fenrir/cli.token` | Token for the CLI on the same machine, mode 0600 (ADR-009) | each start |
 
 ---
 
@@ -293,9 +297,9 @@ Each interface is specified in the spec of the module that provides it.
 | `store` | SQLite schema and migrations, typed access to managed entities and query history. Owns the single DB writer thread | — | M4 |
 | `gravity` | Downloads adlists (ETag / If-Modified-Since), parses hosts / plain / ABP-subset formats, normalizes and dedupes, compiles `gravity.bin`, triggers a hot swap | blocklist, store | M4 |
 | `query-log` | Non-blocking event intake implementing pipeline's sink, bounded interning/ring, counters/top-N, batched persistence | store, pipeline, dns-wire, dns-server, policy | M4 |
-| `api` | HTTP JSON API (axum): stats, query log, list/group/client/record management, gravity trigger, auth | store, query-log, policy, gravity | M5 |
-| `daemon` ↻ | Lives in `crates/fenrir`. Config, wiring, signals (SIGHUP reload, graceful shutdown), privilege drop, systemd unit | all of the above | M1 |
-| `cli` | Lives in `crates/fenrir`. Subcommands that call the API. Offline `check-config` | api (types) | M5 |
+| `api` | HTTP JSON API (axum), loopback only: routes, token check, limits, the `Edit` type shared with the CLI. The daemon answers its requests | store (types) | M5 |
+| `daemon` ↻ | Lives in `crates/fenrir`. Config, wiring, live state (manager task), signals (SIGHUP reload, graceful shutdown), systemd unit | all of the above | M1 |
+| `cli` | Lives in `crates/fenrir`. Subcommands that call the API (SPEC-api §9). Offline `check-config` | api (types) | M5 |
 | `dhcp` | DHCPv4 server (RFC 2131/2132): DISCOVER/OFFER/REQUEST/ACK, leases, static reservations, hostnames → local DNS | store | M6 |
 | `encrypted-upstream` | `Transport` implementations: DoT (RFC 7858, port 853) and DoH (RFC 8484, HTTP/2). Connection reuse | upstream | M7 |
 | `recursor` | `Resolve` implementation doing iterative resolution from root hints: referrals, glue, bailiwick checks, CNAME chasing, QNAME minimization (RFC 9156), infrastructure cache | dns-wire, upstream (traits + UDP/TCP transport), cache | M8 |
@@ -311,7 +315,7 @@ Every milestone ends with a demo command and a benchmark entry in `bench/results
 | **M2** | Sinkhole | blocklist → policy (global lists only) → pipeline | A domain from a local list file returns `0.0.0.0` |
 | **M3** | Fast | cache → bench harness → first Pi deploy | Cache hits are allocation-free. First Pi numbers recorded |
 | **M4** | Pi-hole core | store → gravity ∥ query-log → policy (groups, clients, local records, conditional forwarding) → CNAME inspection, rate limit | Gravity built from real adlists. Per-client blocking works. Query history survives a restart |
-| **M5** | Operable | api → cli → daemon (systemd, privilege drop, SIGHUP) | Runs as a service on the Pi, managed fully through the CLI |
+| **M5** | Operable | live state → api → cli → service (systemd, SIGHUP) | Runs as a service on the Pi, managed fully through the CLI |
 | **M6** | DHCP | dhcp | A device gets a lease, and its hostname resolves |
 | **M7** | Encrypted upstream | encrypted-upstream | `tcpdump` on the Pi shows upstream traffic only on 853/443 |
 | **M8** | Recursive | recursor | Resolves with no upstream configured |
@@ -479,18 +483,16 @@ pub enum ParseError {
   - Query IDs come from a CSPRNG, with a fresh random source port per upstream query.
   - A response is accepted only if the ID, source address/port **and** question all match.
   - The recursor adds bailiwick checks. 0x20 case randomization is optional at M8.
-- **Least privilege.** systemd grants `CAP_NET_BIND_SERVICE` (and `CAP_NET_RAW` only if DHCP needs it), so Fenrir never runs as root. When started as root, it drops to the `fenrir` user after binding.
+- **Least privilege.** systemd grants `CAP_NET_BIND_SERVICE` (and `CAP_NET_RAW` only if DHCP needs it), so Fenrir never runs as root. `fenrir serve` refuses to start as root (SPEC-daemon §13.6).
 - **Bounded parsers:**
   - Label ≤ 63 bytes, name ≤ 255 bytes.
   - The number of compression-pointer jumps is limited.
   - No recursion on attacker-controlled data.
-- **API:**
-  - **Plain HTTP, no TLS** (decision D4). Accepted risk: someone on the LAN or Wi-Fi who can
-    sniff traffic could steal a session token. Mitigations: the password is sent only at login,
-    tokens expire, and the CLI on the Pi uses `127.0.0.1`. TLS can be added later by updating the spec.
-  - Password login gives a session token.
-  - All write endpoints require authentication.
-  - Binds to localhost + LAN only.
+- **API** (ADR-009, SPEC-api):
+  - Listens on `127.0.0.1` only. Remote use goes through SSH, so plain HTTP (D4) never crosses the
+    network.
+  - Every request needs the token from `cli.token`, which only root and the `fenrir` user can read.
+    That includes reading, because the query log is private.
 
 ---
 
@@ -527,7 +529,7 @@ pub enum ParseError {
 - Write to SQLite per query.
 - Access the internet in the default test run.
 - Skip or delete failing tests, or weaken assertions, to get green.
-- Commit secrets (API password, keys).
+- Commit secrets (API token, keys).
 
 ---
 
@@ -573,7 +575,7 @@ they are measured over USB Ethernet instead, and the report says so.
 | D1 | **Done 2026-12-17.** Pi-hole FTL v6.9 checked: the decision order, ABP entries (subdomain match), the blocking modes, special domains, the rate-limit response (REFUSED) and the regex dialect. Findings are in [`docs/research/D1-ftl-v6.md`](docs/research/D1-ftl-v6.md), applied in §1.2, and carried into `SPEC-policy.md` | before M2 |
 | D2 | Default upstream: **Quad9** (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`) | M1 |
 | D3 | Query history is kept for **30 days** (configurable) | M4 |
-| D4 | API uses **plain HTTP** with a session token. No TLS (§10) | M5 |
+| D4 | API uses **plain HTTP** with a token, no TLS. Since M5.1 it's reachable only from the same machine, with no password login (§10, ADR-009) | M5 |
 | D5 | **CI: GitHub Actions** runs fmt / clippy / test on Linux + macOS. Remote: `origin` = `https://github.com/pasTa4667/fenrir.git`. Commit identity: `pasTa4667 <langbeinfelix8@gmail.com>` (repo-local git config). **Push after each checkpoint** in `tasks/plan.md`, not after every commit | M1 |
 | D6 | DHCP is **IPv4 only**. IPv6 DNS works through the router's RA/RDNSS pointing at Fenrir's IPv6 (ULA) address, which the deploy guide documents | M6 |
 

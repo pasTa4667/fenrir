@@ -74,3 +74,14 @@ disposable DBs. Default tests never open a real deployment directory.
 
 Sources: [SQLite PRAGMAs](https://www.sqlite.org/pragma.html),
 [rusqlite Connection](https://docs.rs/rusqlite/0.43.0/rusqlite/struct.Connection.html).
+
+## M5 additions
+
+> Written for M5.1, approved by Felix. Not built yet. No schema change.
+
+- Edits use the existing `replace` with the whole state. It holds a few hundred rows and changes
+  only when someone edits it, so targeted commands aren't worth their code.
+- `search_history(conn, since, until, limit, deadline, matches)` walks the `at_ms` index newest
+  first, applies `matches` in Rust, and returns the rows plus whether it finished. Filtering in Rust
+  means no SQL is built from user input, and the deadline is checked on every row.
+- The managed types gain `Serialize`; they are the API's JSON types (SPEC-api §3).

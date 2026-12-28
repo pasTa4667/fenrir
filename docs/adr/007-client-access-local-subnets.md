@@ -33,7 +33,8 @@ anyway, and is more code.
      interfaces whose address has no useful prefix, e.g. a `/32` on a tunnel.
 2. Everyone else gets `REFUSED` over TCP and UDP. A REFUSED reply is no bigger than the query,
    so it can't be used to amplify an attack.
-3. **Lazy refresh.** The subnet list is read at startup and on SIGHUP. When a query arrives
+3. **Lazy refresh.** The subnet list is read at startup. (The original text added "and on SIGHUP";
+   dropped for M5, because the refresh below already covers it.) When a query arrives
    from a source that matches nothing, Fenrir re-reads the interfaces (at most once per
    **10 s**) and then decides. This needs no polling timer (§7.1.5) and works on macOS and Linux.
 4. No "answer everyone" mode.

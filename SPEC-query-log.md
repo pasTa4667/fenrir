@@ -51,3 +51,12 @@ Stored history never depends on reusable intern IDs. No disk I/O runs on the DNS
 Tests cover queue-full/closed, ring wrap, unique-name churn under entry/byte caps, ID
 lifetime with pending batches, top-N ranking/error, failure/retention/final drain/restart.
 The pipeline allocation test must exercise the real sink, including queue wrap/drop.
+
+## M5 additions
+
+> Written for M5.1, approved by Felix. Not built yet.
+
+- `Log::run` also takes a bounded receiver of read requests: a status summary, or recent events after
+  a sequence number. An event's sequence number is its position in everything the ring ever held,
+  computed from one counter, so events don't grow.
+- One more top-N sketch, for blocked domains. Same bounds as the other two.

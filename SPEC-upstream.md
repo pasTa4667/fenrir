@@ -272,3 +272,8 @@ Additions to §2, made while implementing (`decision-log.md`):
 8. Coalescing as a `Coalescing<R>` decorator with a task per key; limits 1,024 keys and
    256 waiters, overflow resolves uncoalesced (§8).
 9. `Resolve::resolve` takes `&QueryKey` (ARCHITECTURE §7 sketched a `Question`).
+
+## 12. M5 addition
+
+`Forwarder::health()` returns each upstream's smoothed RTT and whether it's available now, for
+`fenrir status`. Written for M5.1, approved by Felix.

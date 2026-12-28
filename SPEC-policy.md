@@ -286,3 +286,9 @@ Never replace the shared raw cached answer with a client-specific synthesized bl
 Walk raw cached wire bytes into fixed-size metadata rather than allocating names on hits;
 this avoids duplicating up to 16 inline names per cached entry. Mark chain-blocked query
 events separately and synthesize the original question's normal blocked answer/EDE.
+
+## 11. M5 addition
+
+`PolicySnapshot::adlists(client, qname) -> AdlistSet`: the adlists that contain the name and apply to
+the client, for `fenrir query` (SPEC-api §5). `decide` uses the same lookup, so the two can't
+disagree. Written for M5.1, approved by Felix.

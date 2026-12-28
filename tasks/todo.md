@@ -2192,3 +2192,587 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 ### - [x] Checkpoint T: M4 complete
 - [x] All phase acceptance criteria and applicable full gates pass; evidence and decisions recorded.
 - [x] Checkpoint commits ready for review. M4 demo passes; physical-Pi results explicitly deferred.
+
+---
+
+# M5 Operable
+
+> **Approved by Felix at Gate G5, with one condition: keep it small.** Plan: §13. Contracts:
+> SPEC-api, ADR-009, SPEC-daemon §13. The docs (M5.1) are approved; no code is written yet.
+>
+> **Size limit:** the task shares add up to about 1,500 lines of Rust, not counting tests. 1,800 is a
+> hard stop. A task that would go well over it stops and cuts scope or asks.
+> Every code task runs the gate at the top of this file and meets plan §3.
+
+## Phase U: Live state
+
+### - [x] M5.1 `SPEC-api.md`, ADR-009 and amendments
+
+**Description:** Write the contracts before any code, and cut them to what's needed.
+
+**Acceptance criteria:**
+- [x] `SPEC-api.md` lists every endpoint, edit, limit and CLI command. ADR-009 covers access
+- [x] SPEC-daemon §13 covers live state, startup, reload and the service. SPEC-gravity covers
+      failing lists. The other specs name their small additions
+- [x] SPEC and ARCHITECTURE agree with them
+
+**Verification:**
+- [x] Every managed entity in SPEC-store has an edit, and every edit has a command
+- [x] Felix reviewed the docs and dropped the password login
+
+**Dependencies:** Gate G5
+
+**Files likely touched:** `SPEC*.md`, `ARCHITECTURE.md`, `docs/adr/{007,009}-*.md`, `tasks/`
+
+**Estimated scope:** M (docs only)
+
+### - [ ] M5.2 One owner for live state
+
+**Description:** The manager task and `Edit` (SPEC-daemon §13.1–13.2, SPEC-api §3). Scheduled
+gravity updates go through it too.
+
+**Acceptance criteria:**
+- [ ] An edit made while a gravity update downloads is still in effect afterwards. This test fails on
+      today's code
+- [ ] An edit that fails to validate or save changes neither SQLite nor the live policy
+- [ ] A new adlist never inherits a removed list's entries, also not after a restart
+
+**Verification:**
+- [ ] Unit tests for `apply(state, edit)`: every edit, and every refusal
+- [ ] E2E: a steady query load across 100 edits gets every answer
+
+**Dependencies:** M5.1
+
+**Files likely touched:** `crates/api/src/{lib,types}.rs`,
+`crates/fenrir/src/{manager,service,gravity}.rs`, `crates/blocklist/src/read.rs`
+
+**Estimated scope:** M, about 300 lines
+
+### - [ ] M5.3 Start and update despite failing adlists
+
+**Description:** Serve DNS before downloading, and skip lists that fail (SPEC-daemon §13.3,
+SPEC-gravity "Failing lists"). **Fixes a bug that exists today.**
+
+**Acceptance criteria:**
+- [ ] With no `gravity.bin` and every list down, DNS answers within a second and manual rules apply.
+      The lists load by themselves once they're reachable
+- [ ] One dead list doesn't stop the others. If all fail, the active gravity stays
+- [ ] Each list's last result is available for `fenrir status`
+
+**Verification:**
+- [ ] Tests with a loopback HTTP server: one of three dead, all dead, recovery
+- [ ] E2E: a list whose hostname only resolves through the daemon itself loads on the first start
+
+**Dependencies:** M5.2
+
+**Files likely touched:** `crates/fenrir/src/{service,gravity,manager}.rs`,
+`crates/fenrir/tests/gravity.rs`
+
+**Estimated scope:** S, about 80 lines
+
+### - [ ] M5.4 Swap routes and upstreams while serving
+
+**Description:** Make the resolver table replaceable (SPEC-daemon §13.1, step 4).
+
+**Acceptance criteria:**
+- [ ] A route added, changed or removed works on the next query, with no SERVFAIL in between
+- [ ] The default upstreams can be replaced the same way. Unchanged ones keep their health data
+
+**Verification:**
+- [ ] E2E: route changes under a steady load. The zero-allocation tests still pass
+
+**Dependencies:** M5.2
+
+**Files likely touched:** `crates/fenrir/src/{daemon,manager}.rs`, `crates/fenrir/tests/parity.rs`
+
+**Estimated scope:** S, about 60 lines
+
+### - [ ] Checkpoint U: Live state
+- [ ] Gate passes. Edits survive updates, and a first start with dead lists serves DNS
+- [ ] Felix reviews → push
+
+## Phase V: API and first commands
+
+### - [ ] M5.5 API with the local token
+
+**Description:** The axum server on loopback with its limits and the token check, serving state, edit
+and a basic status (SPEC-api §2, §7, §8).
+
+**Acceptance criteria:**
+- [ ] Every route answers 401 without a valid token. `cli.token` is new at each start, mode 0600
+- [ ] It listens on `127.0.0.1` only
+- [ ] All limits in SPEC-api §7 that apply so far hold, and DNS keeps answering while they're reached
+
+**Verification:**
+- [ ] A test walks all routes without a token. Tests per limit, including a client that sends its
+      headers one byte at a time
+- [ ] Manual: `curl -H "Authorization: Bearer $(cat …/cli.token)" http://127.0.0.1:8053/api/status`
+
+**Dependencies:** M5.2
+
+**Files likely touched:** `crates/api/src/{lib,listen}.rs`,
+`crates/fenrir/src/{config,service}.rs`, `crates/api/tests/api.rs`
+
+**Estimated scope:** M, about 200 lines
+
+### - [ ] M5.6 CLI: `status`, `allow` and `deny`
+
+**Description:** The client every command uses, with the first full slice.
+
+**Acceptance criteria:**
+- [ ] It finds the port and token by itself. "Not running" and "try sudo" are separate messages
+- [ ] `allow` and `deny` with `list`, `add`, `remove`, `--regex`, `--wildcard`, `--group`. A change
+      applies to the next query and survives a restart
+- [ ] A bad name or regex is refused with the reason
+
+**Verification:**
+- [ ] E2E with the real binary: `deny add` → `dig` gives `0.0.0.0`; `remove` → resolves again
+- [ ] Manual: `fenrir deny add --regex '(^|\.)doubleclick\.net$'`
+
+**Dependencies:** M5.5
+
+**Files likely touched:** `crates/fenrir/src/{main,cli}.rs`, `crates/fenrir/tests/cli.rs`
+
+**Estimated scope:** M, about 200 lines
+
+### - [ ] Checkpoint V: First commands
+- [ ] Gate passes. Rules can be managed on a running daemon
+- [ ] Felix tries it → push
+
+## Phase W: Management
+
+### - [ ] M5.7 CLI: adlists and `gravity update`
+
+**Description:** Manage subscriptions and start updates. The offline `gravity update` goes away.
+
+**Acceptance criteria:**
+- [ ] `adlist list|add|enable|disable|remove`. Adding or enabling starts an update
+- [ ] `gravity update` starts or joins an update, waits, and prints one line per list. Exit code 1 if
+      a list was stale or skipped
+- [ ] Local paths are refused. `bench/m4.py` works with the new command
+
+**Verification:**
+- [ ] E2E with a loopback list server: add → blocked; disable → resolves; two updates at once → one
+      download; remove, then add another → nothing left over
+
+**Dependencies:** M5.3, M5.6
+
+**Files likely touched:** `crates/api/src/lib.rs`, `crates/fenrir/src/{cli,main,gravity}.rs`,
+`crates/fenrir/tests/cli.rs`, `bench/m4.py`
+
+**Estimated scope:** S, about 100 lines
+
+### - [ ] M5.8 CLI: groups, clients, records and routes
+
+**Description:** The remaining entities. The edits exist since M5.2, so this is arguments and
+printing.
+
+**Acceptance criteria:**
+- [ ] `group`, `client`, `record` and `route` as in SPEC-api §9, with group names instead of numbers
+- [ ] Removing a group in use names its users. Loops and conflicting records show the reason
+
+**Verification:**
+- [ ] E2E: one domain blocked for `127.0.0.1` and allowed for `::1`; a record and a route, live
+- [ ] Manual: `fenrir record add nas.home A 192.168.1.10`, then `dig`
+
+**Dependencies:** M5.4, M5.6
+
+**Files likely touched:** `crates/fenrir/src/cli.rs`, `crates/fenrir/tests/cli.rs`
+
+**Estimated scope:** S, about 120 lines
+
+### - [ ] M5.9 `fenrir query`: why is this blocked?
+
+**Description:** SPEC-api §5.
+
+**Acceptance criteria:**
+- [ ] Shows the decision and the rule or adlists behind it, optionally for one client
+- [ ] Sends no DNS query and leaves no trace in stats or log
+
+**Verification:**
+- [ ] E2E: one case per step of SPEC §1.2's decision order, compared with the real DNS answer
+
+**Dependencies:** M5.7, M5.8
+
+**Files likely touched:** `crates/policy/src/snapshot.rs`, `crates/fenrir/src/{manager,cli}.rs`,
+`crates/fenrir/tests/cli.rs`
+
+**Estimated scope:** S, about 60 lines
+
+### - [ ] Checkpoint W: Management
+- [ ] Gate passes. Every managed entity can be changed while serving
+- [ ] Felix reviews → push
+
+## Phase X: Visibility
+
+### - [ ] M5.10 Numbers in `fenrir status`
+
+**Description:** Totals, top lists and upstream health (SPEC-api §4).
+
+**Acceptance criteria:**
+- [ ] Shows everything SPEC-api §4 lists, with top lists marked as estimates
+
+**Verification:**
+- [ ] E2E: a known mix of blocked, cached, local and forwarded queries gives exactly those totals
+- [ ] The zero-allocation tests still pass
+
+**Dependencies:** M5.6
+
+**Files likely touched:** `crates/query-log/src/{ring,stats,flush}.rs`,
+`crates/upstream/src/forwarder.rs`, `crates/fenrir/src/{manager,cli}.rs`
+
+**Estimated scope:** M, about 120 lines
+
+### - [ ] M5.11 `fenrir log tail` and `log search`
+
+**Description:** Recent queries from memory, older ones from `queries.db` (SPEC-api §6).
+
+**Acceptance criteria:**
+- [ ] `tail` shows new queries within about a second and says how many it missed, if any
+- [ ] `search` filters by client, domain, blocked and time. It stops after 5 s and says so
+
+**Verification:**
+- [ ] Tests: reading across ring wrap, missed events, each filter, the time limit
+- [ ] Search time over 3 million generated rows goes into the M5 report
+
+**Dependencies:** M5.10
+
+**Files likely touched:** `crates/query-log/src/{ring,flush}.rs`, `crates/store/src/history.rs`,
+`crates/api/src/lib.rs`, `crates/fenrir/src/cli.rs`
+
+**Estimated scope:** M, about 150 lines
+
+### - [ ] M5.12 `fenrir blocking off --for 5m`
+
+**Description:** Pause blocking (SPEC-daemon §13.3).
+
+**Acceptance criteria:**
+- [ ] Blocking comes back by itself, and `status` shows the time left
+- [ ] Edits and updates during a pause don't end it. Local records and routes keep working
+
+**Verification:**
+- [ ] Tests with a paused clock: expiry, a second pause, an edit during a pause
+
+**Dependencies:** M5.6
+
+**Files likely touched:** `crates/fenrir/src/{manager,cli}.rs`, `crates/api/src/lib.rs`
+
+**Estimated scope:** S, about 40 lines
+
+### - [ ] Checkpoint X: Visibility
+- [ ] Gate passes. Status, tail and search agree with the queries sent
+- [ ] Felix reviews → push
+
+## Phase Y: Service
+
+### - [ ] M5.13 `check-config` and SIGHUP
+
+**Description:** SPEC-daemon §13.4.
+
+**Acceptance criteria:**
+- [ ] `check-config` applies the same checks as `serve` and opens no socket or database
+- [ ] SIGHUP applies `[upstream]` and `[blocking]`, and warns if another table changed. An invalid
+      file changes nothing
+
+**Verification:**
+- [ ] E2E: change upstream and blocking mode, send SIGHUP, no failed query; then a broken file
+
+**Dependencies:** M5.4
+
+**Files likely touched:** `crates/fenrir/src/{main,config,service,manager}.rs`,
+`crates/fenrir/tests/reload.rs`
+
+**Estimated scope:** S, about 60 lines
+
+### - [ ] M5.14 systemd unit and install guide
+
+**Description:** SPEC-daemon §13.6.
+
+**Acceptance criteria:**
+- [ ] `deploy/fenrir.service` and a commented `deploy/fenrir.toml`. `serve` refuses to run as root
+- [ ] `deploy/README.md` covers install, first list, router DNS setting, upgrade, backup and removal,
+      on one page
+
+**Verification:**
+- [ ] `systemd-analyze verify` is clean in a Linux container
+- [ ] The Linux test run uses `--user`, since tests start `fenrir serve`
+
+**Dependencies:** M5.13
+
+**Files likely touched:** `deploy/{fenrir.service,fenrir.toml,README.md}`,
+`crates/fenrir/src/service.rs`
+
+**Estimated scope:** S, about 10 lines plus the unit and guide
+
+### - [ ] M5.15 VM run and M5 closeout
+
+**Description:** Follow the guide on a fresh Debian ARM64 VM, as a stand-in for the Pi, and record the
+numbers. **Creates an OrbStack VM on the Mac.**
+
+**Acceptance criteria:**
+- [ ] The guide works word for word. The service survives a reboot, `kill -9`, reload, an upgrade and
+      a first boot without network, with the VM using Fenrir as its own DNS server
+- [ ] DNS latency with and without heavy API use, memory and binary size are recorded. Flooding the
+      API causes no failed DNS query
+- [ ] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
+      clean, and the docs match the code
+
+**Verification:**
+- [ ] `bench/results/<date>-M5.md` holds commands, results and the final line count. Results are
+      labelled VM; the Pi stays deferred
+
+**Dependencies:** M5.2–M5.14
+
+**Files likely touched:** `bench/results/*-M5.md`, `deploy/README.md`, `tasks/{plan,todo}.md`,
+`decision-log.md`
+
+**Estimated scope:** M
+
+### - [ ] Checkpoint Y: M5 done
+- [ ] Fenrir runs as a service on the VM and is managed fully through the CLI. Pi still deferred
+- [ ] Felix reviews → push, then Gate G7
+
+---
+
+# M7 Encrypted upstream
+
+> **Planned, not approved.** Gate G7 (plan §14.2) comes first, after Checkpoint Y. Plan: §14. The
+> same rule applies as for M5: keep it small. If G7-6 picks DoH only, M7.4 and most of M7.5 go away.
+> Tests use a local TLS server with a test-only certificate. Internet checks are opt-in.
+
+## Phase Z: DoT
+
+### - [ ] M7.1 `SPEC-encrypted-upstream.md`, ADR-010 and amendments
+
+**Description:** Write the contract for both transports before any code.
+
+**Acceptance criteria:**
+- [ ] The spec covers connection life cycle, timeouts, limits, certificate checks, padding, config
+      syntax and errors, citing RFC 7858, 8484, 8310 and 8467
+- [ ] ADR-010 records Gate G7: no plaintext fallback, system certificates, upstream IP required
+- [ ] It decides where the TLS provider check now inside `gravity`'s downloader lives, so both users
+      share one copy. SPEC-upstream, SPEC-dns-wire and SPEC-daemon are amended
+
+**Verification:**
+- [ ] Each of the six traps in plan §14.3 has a rule in the spec and a planned test
+- [ ] Felix reviews the specs before M7.2
+
+**Dependencies:** Gate G7, Checkpoint Y
+
+**Files likely touched:** `SPEC-encrypted-upstream.md`, `docs/adr/010-encrypted-upstream.md`,
+`SPEC-upstream.md`, `SPEC-dns-wire.md`, `SPEC-daemon.md`
+
+**Estimated scope:** M (docs only)
+
+### - [ ] M7.2 dns-wire: padding
+
+**Description:** Pad encrypted queries so their length doesn't hint at the name, and remove padding
+from replies (RFC 7830, RFC 8467).
+
+**Acceptance criteria:**
+- [ ] A query is padded so its total length is a multiple of 128 bytes, for every possible name length
+- [ ] Padding is removed from a reply while its other options stay. Malformed options are an error,
+      never a panic
+- [ ] Plaintext queries are byte for byte what they are today
+
+**Verification:**
+- [ ] Property test against hickory-proto. The reply fuzz target covers the removal
+
+**Dependencies:** M7.1
+
+**Files likely touched:** `crates/dns-wire/src/{edns,request,response}.rs`,
+`crates/dns-wire/tests/padding.rs`, `fuzz/fuzz_targets/`
+
+**Estimated scope:** S
+
+### - [ ] M7.3 DoT: one verified exchange
+
+**Description:** New crate `fenrir-encrypted-upstream`: connect, check the certificate, send one
+query, read one reply. Includes the TLS test server in `testkit`.
+
+**Acceptance criteria:**
+- [ ] `DotTransport` implements `Transport`. The certificate must be valid for the configured name.
+      No option turns that off
+- [ ] Unknown CA, wrong name, expired certificate and a plaintext server all give
+      `UpstreamError::Tls`, before any query bytes are sent
+- [ ] TLS 1.3 and 1.2 work, with the key exchange groups ADR-006 requires
+
+**Verification:**
+- [ ] Tests for each case above, plus deadline during connect, during the handshake and mid-reply
+- [ ] The test server confirms it received no query in every rejected case
+
+**Dependencies:** M7.1
+
+**Files likely touched:** `crates/encrypted-upstream/{Cargo.toml,src/lib.rs,src/tls.rs,src/dot.rs}`,
+`crates/testkit/src/fake_tls.rs`, `crates/encrypted-upstream/tests/dot.rs`
+
+**Estimated scope:** M. Split if needed: test server first
+
+### - [ ] M7.4 DoT: connection reuse and pipelining
+
+**Description:** Keep one connection per upstream and send many queries over it at once
+(RFC 7766 §6.2.1.1, RFC 7858 §3.4). Handles traps 1 and 2 in plan §14.3.
+
+**Acceptance criteria:**
+- [ ] Concurrent queries share one connection and replies may arrive in any order. Each is matched
+      by ID and question; unmatched replies are dropped and counted
+- [ ] A connection attempt outlives the query that started it, so a slow handshake completes and
+      serves the next attempt
+- [ ] If a reused connection turns out to be closed, the query is retried once on a new one without
+      marking the upstream unhealthy. Idle connections close after a timeout, with no polling
+
+**Verification:**
+- [ ] Property test: random reply order, delays, drops and disconnects never mix up answers
+- [ ] Tests: handshake slower than the attempt timeout, server closes when idle, server closes with
+      queries in flight, cancelled query, in-flight cap
+
+**Dependencies:** M7.3
+
+**Files likely touched:** `crates/encrypted-upstream/src/{conn,dot}.rs`,
+`crates/encrypted-upstream/tests/reuse.rs`
+
+**Estimated scope:** M
+
+### - [ ] M7.5 Daemon: `tls://` upstreams
+
+**Description:** Configure DoT and use it for real queries.
+
+**Acceptance criteria:**
+- [ ] `servers = ["tls://9.9.9.9#dns.quad9.net"]` works at startup and through SIGHUP.
+      `check-config` explains a missing name or IP
+- [ ] With only encrypted upstreams configured, a TLS failure gives SERVFAIL and nothing is sent in
+      plaintext. Mixing encrypted and plaintext default upstreams is refused, because the plaintext
+      one would act as a fallback
+- [ ] Conditional routes stay plaintext. `fenrir status` shows the last TLS error per upstream
+
+**Verification:**
+- [ ] E2E: a DoT answer reaches UDP and TCP clients and is cached without padding; with a bad
+      certificate, a plaintext listener on the same IP receives nothing
+- [ ] Manual, opt-in internet: `dig` through DoT to Quad9
+
+**Dependencies:** M5.4, M5.10, M7.2, M7.4
+
+**Files likely touched:** `crates/fenrir/src/{config,daemon}.rs`,
+`crates/fenrir/tests/encrypted.rs`, `deploy/fenrir.toml`
+
+**Estimated scope:** M
+
+### - [ ] Checkpoint Z: DoT
+- [ ] Gate passes. `dig` is answered over DoT, and a bad certificate leaks nothing
+- [ ] Felix reviews → push
+
+## Phase AA: DoH and leaks
+
+### - [ ] M7.6 DoH transport
+
+**Description:** DNS over HTTP/2 (RFC 8484), using the `reqwest` client already in the project.
+
+**Acceptance criteria:**
+- [ ] `DohTransport` sends a POST with ID 0 (RFC 8484 §4.1) over one shared HTTP/2 connection. The
+      server's IP comes from the config, so no DNS lookup is needed
+- [ ] Checks status, content type and size (64 KiB at most). No redirects, proxies or cookies
+- [ ] The `Age` header is subtracted from the TTLs, never going below zero
+
+**Verification:**
+- [ ] Tests: concurrent queries on one connection, HTTP errors, wrong content type, oversized and
+      cut-off bodies, redirect, `Age`, the certificate cases from M7.3
+- [ ] A fuzz target covers the DoH reply body (SPEC §9)
+
+**Dependencies:** M7.2, M7.3
+
+**Files likely touched:** `crates/encrypted-upstream/src/doh.rs`,
+`crates/encrypted-upstream/tests/doh.rs`, `crates/testkit/src/fake_tls.rs`, `fuzz/fuzz_targets/`
+
+**Estimated scope:** M
+
+### - [ ] M7.7 Daemon: `https://` upstreams
+
+**Description:** Configure DoH, and show which protocol each upstream uses.
+
+**Acceptance criteria:**
+- [ ] The `https://` form from G7-3 works at startup and through SIGHUP. DoT and DoH upstreams can
+      be mixed
+- [ ] `fenrir status` shows the protocol per upstream and warns when the default upstream is plaintext
+
+**Verification:**
+- [ ] E2E: failover from a dead DoT upstream to a DoH one, and back
+- [ ] Manual, opt-in internet: DoH to Quad9 uses HTTP/2
+
+**Dependencies:** M7.5, M7.6
+
+**Files likely touched:** `crates/fenrir/src/{config,daemon,cli}.rs`,
+`crates/fenrir/tests/encrypted.rs`
+
+**Estimated scope:** S
+
+### - [ ] M7.8 Close plaintext leaks, survive a wrong clock
+
+**Description:** Traps 3 and 4 in plan §14.3.
+
+**Acceptance criteria:**
+- [ ] Adlist downloads look up hostnames through Fenrir's own resolver, not the system's. This also
+      works on the first start, and a list's host can't be blocked by Fenrir's own rules
+- [ ] With the clock far in the past, Fenrir recovers once the time is fixed, without a restart.
+      The way the time gets fixed without DNS is settled in M7.1 and written in the install guide
+- [ ] The log tells "certificate not valid yet, check the clock" apart from other TLS errors
+
+**Verification:**
+- [ ] E2E: a list host that only the fake encrypted upstream can resolve downloads correctly
+- [ ] Test with an injected clock: failure, then recovery
+
+**Dependencies:** M7.7
+
+**Files likely touched:** `crates/gravity/src/download.rs`, `crates/fenrir/src/{gravity,service}.rs`,
+`crates/encrypted-upstream/src/tls.rs`, `deploy/README.md`
+
+**Estimated scope:** M
+
+### - [ ] Checkpoint AA: DoH, no leaks
+- [ ] Gate passes. Felix decides G7-2 (encrypted by default?). If yes, change the default, SPEC D2
+      and the example config together
+- [ ] Felix reviews → push
+
+## Phase AB: Close M7
+
+### - [ ] M7.9 Packet capture and live checks on the VM
+
+**Description:** The SPEC §6.1 demo for M7, on the VM from M5.15 in place of the Pi. **Uses the
+internet (Quad9).**
+
+**Acceptance criteria:**
+- [ ] `tcpdump` during a cold start, normal use, a list update and an upstream outage shows no port
+      53 traffic to the internet. Traffic to the router for conditional routes is listed separately
+- [ ] The static build finds the system certificates, and names `ca-certificates` if they're missing
+- [ ] Booting the VM with a wrong clock recovers as M7.8 describes
+
+**Verification:**
+- [ ] A script in `bench/` repeats the capture and fails on any port 53 packet to a public address
+
+**Dependencies:** M7.8
+
+**Files likely touched:** `bench/vm-encrypted.sh`, `deploy/README.md`
+
+**Estimated scope:** S
+
+### - [ ] M7.10 M7 closeout
+
+**Description:** Record what encryption costs and close the milestone.
+
+**Acceptance criteria:**
+- [ ] Latency of plaintext, DoT and DoH to Quad9 is recorded for a new and a reused connection,
+      plus memory and binary size
+- [ ] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
+      clean, and the docs match the code
+
+**Verification:**
+- [ ] `bench/results/<date>-M7.md` holds commands and results, with the Pi clearly deferred
+
+**Dependencies:** M7.9
+
+**Files likely touched:** `bench/results/*-M7.md`, `tasks/{plan,todo}.md`, `decision-log.md`
+
+**Estimated scope:** S
+
+### - [ ] Checkpoint AB: M7 done
+- [ ] No plaintext DNS reaches the internet from the VM. Pi still deferred
+- [ ] Felix reviews → push

@@ -144,3 +144,18 @@ approved and autonomous execution may proceed.**
 | 97 | M4.28 review fixes | Review found intern/persistence drop counters were public on Log but lost when production run returned Stats. Move them into cumulative Stats and report both at shutdown; a pending-cap=1/two-event regression proves exactly one persisted row and an observable drop, not false durability. Make the subprocess SIGTERM test use POSIX sh's kill builtin with the owned child PID passed as an argument, so minimal Linux does not need /usr/bin/kill. | query-log stats/flush regression; service shutdown; history test |
 | 98 | M4.28 verification | Full macOS gate: 324 tests; isolated Linux ARM64 gate: 325 tests; fmt/clippy -D warnings/build pass. Both extended wire fuzz targets ran 601 seconds clean (115,247,079 query and 80,495,642 reply executions). Real HTTPS gravity has 91,980 entries. Final native/static binaries are 8,134,672 / 8,280,232 bytes; actual musl daemon passed Alpine lookups/locking/restart/history and a separate HTTPS update. Physical-Pi/reference targets remain deferred. | bench/results/2026-12-18-M4.md |
 | 99 | M4 closeout | M4 software work stops here; M5 is untouched. Real-source demo and a checked-in private-copy benchmark are reproducible. Final Mac 10k-QPS blocked/local/cached loads each complete 50,000/50,000 with zero DNS loss (36/36/38 us average); real logging stays enabled. Default 100k pending history capacity intentionally drops/reports 50,001 persistence copies at that sustained rate before a 60s flush; the 1k run persists all 15,001 with zero drops. No public DNS load, no hidden loss, no Pi performance claim, no pushes. | bench/m4.py; bench/results/2026-12-18-M4.md |
+
+# Decision log: M5 docs (M5.1)
+
+Felix approved the M5 plan and the Gate G5 recommendations, asked to keep the implementation small,
+and limited this step to docs. The entries below are choices made while writing them.
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 100 | Gate G5 | G5-1 to G5-7 approved as recommended; #106 then dropped the login. M5 gets a size limit: about 1,500 lines of Rust without tests, hard stop at 1,800. | plan §13.1–13.2 |
+| 101 | M5.1 | One `POST /api/edit` with an `Edit` enum instead of REST routes per entity, and the store's own types as JSON. The CLI is the only client. Groups stay bit masks, against the first plan draft; a web UI would need ID lists. | SPEC-api §2–3 |
+| 102 | M5.1 | **Changes SPEC §10:** `serve` refuses to run as root instead of dropping privileges after binding. Stricter and much smaller. | SPEC-daemon §13.6 |
+| 103 | M5.1 | DNS starts before the first gravity download, and a list that fails without a saved copy is skipped instead of failing the update. Fixes a first start that could never succeed when the Pi is its own DNS server. | SPEC-daemon §13.3, SPEC-gravity |
+| 104 | M5.1 | SIGHUP reloads `[upstream]` and `[blocking]` only. It no longer re-reads interface addresses as ADR-007 said, because the lazy refresh covers it. | SPEC-daemon §13.4, ADR-007 |
+| 105 | M5.1 | Dropped: offline `gravity update`, systemd readiness, paging, error codes, the exact list line in `fenrir query`, a separate stats command. | plan §13.3 |
+| 106 | M5.1 review | **Felix dropped the password login and approved the rest of the docs.** Following from that: the API is loopback only with no LAN option, every request needs the token (no open health check), and `aws-lc-rs` and nix `term` aren't needed. Remote use goes through SSH. This narrows D4. | ADR-009, SPEC-api |

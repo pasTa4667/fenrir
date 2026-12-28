@@ -15,7 +15,7 @@ flowchart LR
     subgraph LAN["Home network"]
         dev["📱💻 Devices<br/>(phones, laptops, TVs)"]
         router["Router<br/>(fritz.box)"]
-        cli["fenrir CLI<br/>(on the Pi or a laptop)"]
+        cli["fenrir CLI<br/>(on the Pi, or over SSH)"]
     end
 
     subgraph PI["Raspberry Pi"]
@@ -76,9 +76,6 @@ flowchart BT
     dnssec --> cache
     dhcp["dhcp<br/><i>DHCPv4</i>"] --> store
     api["api<br/><i>axum</i>"] --> store
-    api --> querylog
-    api --> policy
-    api --> gravity
 
     fenrir["<b>fenrir</b> binary<br/>daemon + cli"] --> server
     fenrir --> pipeline
@@ -155,11 +152,12 @@ flowchart TB
 
 | State | Owner | Shared via | Who writes |
 |---|---|---|---|
-| `PolicySnapshot` (lists, regex, groups, clients, local records, routes, `Arc<Blocklist>`) | daemon | `ArcSwap` (readers never block) | daemon rebuilds it on list/config/gravity/lease change |
-| Response cache | runtime thread | `Rc<RefCell>` | pipeline only. API flush arrives as a message |
+| `PolicySnapshot` (lists, regex, groups, clients, local records, routes, `Arc<Blocklist>`) | daemon's manager task (M5, SPEC-daemon §13.1) | `ArcSwap` (readers never block) | manager rebuilds it on list/config/gravity/lease change |
+| Managed state, resolver table | manager task | requests over one bounded channel | manager only |
+| Response cache | runtime thread | `Rc<RefCell>` | pipeline only |
 | In-flight upstream queries | upstream | runtime-local map | upstream only |
 | Rate-limit buckets | dns-server | runtime-local | dns-server only |
-| Allowed client subnets (ADR-007) | dns-server | runtime-local | dns-server: at startup, on SIGHUP, and lazily on an unknown source (≤ once per 10 s) |
+| Allowed client subnets (ADR-007) | dns-server | runtime-local | dns-server: at startup, and lazily on an unknown source (≤ once per 10 s) |
 | Query ring, counters, top-N | query-log task | mpsc in, request/reply out | query-log only |
 | SQLite (`fenrir.db`, `queries.db`) | store writer thread | command channel. Read-only connections for API reads | store only |
 | `gravity.bin` | filesystem | read-only mmap | gravity, via write-tmp → fsync → rename |
@@ -256,11 +254,10 @@ sequenceDiagram
     participant G as gravity (async)
     participant H as adlist hosts
     participant C as compile (blocking thread)
-    participant St as store
     participant Sn as ArcSwap<PolicySnapshot>
 
-    CLI->>API: POST /api/gravity/update
-    API->>G: trigger (or weekly schedule)
+    CLI->>API: POST /api/gravity
+    API->>G: trigger (or daily schedule)
     loop each enabled adlist
         G->>H: GET (If-None-Match: etag)
         H-->>G: 200 body · or 304 Not Modified
@@ -270,8 +267,7 @@ sequenceDiagram
     C->>C: parse → normalize (lowercase, IDNA)<br/>→ xxh3 → sort → dedupe (merge adlist sets)
     C->>C: write gravity.bin.tmp → fsync → rename
     C-->>G: stats (domains, invalid lines, per-list counts)
-    G->>St: save list stats
-    G->>Sn: mmap new file → build snapshot → store()
+    G->>Sn: manager: mmap new file → build snapshot from the current state → store()
     Note over Sn: in-flight queries finish on the old snapshot.<br/>Old mmap is freed when its last Arc drops<br/>(the renamed-over inode stays valid until then).
 ```
 
@@ -321,7 +317,7 @@ offset         size      field
 
 **Trade-off:**
 - Only hashes are stored, not names.
-- Questions like "which list contains `foo.com`?" are answered from `lists/*.txt` on demand. That's a slow path, used only from the CLI/API.
+- "Which list contains `foo.com`?" is still answerable, because each entry carries its adlist bits (SPEC-api §5). The exact line in that list isn't.
 
 ---
 
@@ -428,12 +424,11 @@ stateDiagram-v2
     [*] --> LoadConfig: fenrir serve
     LoadConfig --> OpenStore: parse fenrir.toml
     OpenStore --> MapGravity: run migrations
-    MapGravity --> BuildSnapshot: mmap gravity.bin (or empty set)
+    MapGravity --> BuildSnapshot: mmap gravity.bin (or empty set, then update at once)
     BuildSnapshot --> BindSockets: lists · groups · clients · records
-    BindSockets --> DropPrivileges: :53 UDP/TCP · :67 · API
-    DropPrivileges --> Serving: setuid fenrir (if started as root)
-    Serving --> Serving: SIGHUP → reload config, rebuild snapshot
-    Serving --> Serving: list/gravity/lease change → rebuild snapshot
+    BindSockets --> Serving: :53 UDP/TCP · :67 · API (never as root)
+    Serving --> Serving: SIGHUP → reload [upstream] and [blocking], rebuild snapshot
+    Serving --> Serving: edit/gravity/lease change → rebuild snapshot
     Serving --> Draining: SIGTERM / SIGINT
     Draining --> Flushing: stop accepting, finish in-flight (≤ 2 s)
     Flushing --> [*]: final query-log batch → close DB
@@ -470,6 +465,7 @@ stateDiagram-v2
 | 006 | [rustls with AWS-LC](docs/adr/006-tls-ring.md), hybrid PQ + classical TLS and verified HTTPS | Accepted under M4 plan |
 | 007 | [Client access](docs/adr/007-client-access-local-subnets.md): directly connected subnets + `extra_networks`, lazy refresh | **Accepted.** M1 |
 | 008 | [Shared `QueryKey`](docs/adr/008-shared-query-key.md) for the cache and in-flight merging | **Accepted.** M1 |
+| 009 | [API access](docs/adr/009-api-auth.md): loopback only, local token file, no password | **Accepted.** M5.1 |
 
 ---
 

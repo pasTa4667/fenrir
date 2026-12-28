@@ -242,8 +242,8 @@ leading one bits; a non-contiguous mask skips that address (logged); a missing m
 means a host prefix (/32, /128). The check is a linear scan over a handful of prefixes.
 On a miss, re-read the interfaces if the last read was ≥ 10 s ago (`tokio::time::Instant`,
 so tests use `tokio::time::pause`), then decide. `getifaddrs` is a fast syscall, not
-blocking I/O, so it runs on the runtime thread. The ACL also refreshes at startup and,
-from M5, on SIGHUP. Interior state is `RefCell`, never borrowed across `.await`.
+blocking I/O, so it runs on the runtime thread. The ACL is also read at startup, but not on
+SIGHUP (SPEC-daemon §13.4). Interior state is `RefCell`, never borrowed across `.await`.
 A `Box<dyn>` is fine here: it's called at most once per 10 s, never per query.
 
 Denied clients: rule 3 in §4, the handler is never called, counted as `refused`.

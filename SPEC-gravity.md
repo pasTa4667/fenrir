@@ -53,13 +53,31 @@ whole next policy. Never acknowledge a successful update before publication.
 ## Daemon integration and testing
 
 Keep M2 `[[blocking.adlists]] path/kind` seed compatibility. New managed sources may be
-URLs. M4 offers offline `fenrir gravity update --config ...` only while the daemon is not
-running (use a process lock for data-directory mutation); in-process updates are scheduled
-(default once/day) and serialized. HTTP and filesystem stages are separate; startup with
-a compiled valid last-good gravity does not require the internet. M5 adds API-triggered
-updates, not a second concurrent publisher. Do not fetch the internet in default tests.
+URLs. In-process updates are scheduled (default once/day) and serialized. HTTP and filesystem
+stages are separate; startup with a compiled valid last-good gravity does not require the
+internet. M5 adds API-triggered updates, not a second concurrent publisher, and removes M4's
+offline `fenrir gravity update --config ...`. Do not fetch the internet in default tests.
 
 Test hosts/plain/ABP/IDNA/error cases, loopback 200/304/failed/oversized downloads,
 last-good behavior, deterministic candidate builds and old-reader lifetime. End-to-end
 load verifies zero failed queries during swaps. An explicit real-adlist demo records URL,
 time and counts; it is not a hermetic test or a claim about physical-Pi performance.
+
+## Failing lists, M5
+
+> Written for M5.1, approved by Felix. Not built yet. Replaces "no cached body means the update fails".
+
+One bad list must not hold back the others. Per enabled list, an update ends in one of:
+
+| Result | When | What goes into the new gravity |
+|---|---|---|
+| `updated` / `unchanged` | downloaded, or 304 | the new or cached copy |
+| `stale` | download or parsing failed, a last good copy exists | the last good copy |
+| `skipped` | the same, but there is no copy | nothing from this list |
+
+If every enabled list is `skipped`, nothing is published and the active gravity stays. The 64 MiB
+total still fails the whole update. The daemon keeps the last results in memory for `fenrir status`.
+
+`update_gravity` returns the mapped file and the results; it no longer builds or publishes a policy.
+The manager does that from the current state (SPEC-daemon §13.3). The state was already validated,
+so a new gravity file can't make that build fail.

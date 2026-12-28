@@ -24,8 +24,8 @@ answers queries through a small `ForwardHandler`. `pipeline` replaces the handle
 | M2.14 | `[storage]` and `[blocking]` config, list files → `gravity.bin` → policy snapshot (§10) |
 | M3.5 | `[cache]` config; the pipeline gets a `Cache` (§11) |
 
-**Deferred to M5:** SIGHUP reload, graceful drain (≤ 2 s), privilege drop, systemd unit,
-the HTTP API and CLI subcommands other than `serve`.
+**M5** (§13) adds the HTTP API, the other CLI subcommands, SIGHUP reload and the systemd unit.
+The graceful drain (≤ 2 s) came with M4 (§12).
 
 ## 2. CLI
 
@@ -317,4 +317,82 @@ initial sources before binding. Scheduled updates download asynchronously, read/
 validate off-runtime and swap a complete snapshot while serving. Failure preserves active
 policy. Shutdown stops listeners, waits up to 2 seconds for admitted handlers, closes/
 drains query logging, joins its writer off-runtime and reports final flush errors.
-M5's SIGHUP/API/systemd/auth are not added here.
+M5's additions are in §13.
+
+## 13. M5 amendment: live management
+
+> Written for M5.1, approved by Felix. Not built yet. API and CLI: SPEC-api.
+
+### 13.1 One owner for live state
+
+A **manager** task on the runtime thread owns the managed state, the mapped gravity, the policy
+`ArcSwap` and the resolver table. It handles one thing at a time: an API request, a finished
+gravity download, a timer, or SIGHUP. Nothing else publishes a policy.
+
+An edit runs in this order, and a failure at any step changes nothing:
+1. apply the `Edit` to a copy of the state (a pure function, so it's easy to test);
+2. build the complete policy from the copy, on the blocking pool;
+3. save the copy with the store's existing `replace`, and wait for the commit;
+4. publish the policy and the resolver table together, with no `.await` in between.
+
+Step 4 is enough to keep routes consistent: the pipeline also has no `.await` between choosing a
+route and looking up its resolver, so no query can see one without the other. The table keeps the
+existing resolver, with its health data, where the servers didn't change. Queries in flight hold
+their own reference to the old one.
+
+This replaces M4's scheduled update, which published a policy built from the state at startup and
+would have undone every later edit.
+
+### 13.2 Adlist IDs
+
+An adlist's ID is its bit in `gravity.bin`. A new list that got a removed list's ID would inherit
+its entries until the next update. So a new list gets the lowest ID that is in none of: the current
+state, the active gravity (`Blocklist::adlists()`), and an update in progress. This needs no extra
+storage and also holds after a restart. A list's URL never changes; the CLI removes and adds.
+
+### 13.3 Startup and gravity updates
+
+- **DNS starts first.** Without a usable `gravity.bin`, the daemon serves with an empty blocklist,
+  logs a warning, and starts an update at once. Manual rules, local records and routes work from the
+  first query. M4 downloaded before binding, so a Pi that uses itself as DNS server could never start.
+- **One update at a time.** A request during an update joins it. If an edit adds or enables a list
+  meanwhile, one more update follows.
+- **Edits don't wait for downloads.** An update works on a copy of the adlists. When it's done, the
+  manager builds the policy from the state *at that moment*.
+- **Failing lists** are handled as in SPEC-gravity ("Failing lists, M5"). If any list failed, the
+  next try comes after 1 minute, doubling up to `gravity_interval_secs`.
+- **Pausing** (`blocking off`) rebuilds the policy with blocking disabled, overriding
+  `blocking.enabled` until the time is up, `blocking on`, or a restart. Later edits and updates
+  keep the override.
+
+### 13.4 Reload
+
+SIGHUP reads and validates the config file again, then applies **two tables only: `[upstream]` and
+`[blocking]`**. An invalid file changes nothing and is logged. If another table differs, one warning
+says a restart is needed; a restart takes under a second.
+
+Lists and rules in `[blocking]` are still only imported on the first start (§12). SIGHUP doesn't
+re-read interface addresses, because the ACL already does that by itself (ADR-007).
+
+`fenrir check-config` runs the same load and validation, then exits with 0 or 1.
+
+### 13.5 Config
+
+```toml
+[api]
+port = 8053   # always on 127.0.0.1 (ADR-009)
+```
+
+If the port can't be bound, startup fails, as it does for DNS. The API stops accepting requests
+as soon as shutdown begins.
+
+### 13.6 Running as a service
+
+- `deploy/fenrir.service` runs as the user `fenrir`, with `CAP_NET_BIND_SERVICE` as its only
+  capability, `StateDirectory=fenrir`, a read-only system, and restart on failure. `ExecReload`
+  sends SIGHUP.
+- **`fenrir serve` refuses to run as root** and says how to run it instead. SPEC §10 used to describe
+  dropping root after binding. That needs a different startup order, a user lookup and root-only
+  tests, for a case the unit never uses. Containers use `--user`.
+- No readiness message to systemd: DNS starts without waiting for downloads, and no other unit
+  depends on it.
