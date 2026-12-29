@@ -1,11 +1,9 @@
 //! Production lifecycle: persistent state, scheduled gravity and acknowledged final history.
-use crate::{Config, Daemon, Manager, managed_policy, open_managed, update_gravity};
+use crate::{Config, Daemon, Manager, open_managed};
 use anyhow::Context;
-use arc_swap::ArcSwap;
-use fenrir_blocklist::{Blocklist, OpenError};
 use fenrir_query_log::{Limits, Log};
 use fenrir_store::{Managed, WriterHandle};
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{future::Future, time::Duration};
 use tokio::{
     runtime::{Builder, LocalOptions},
     signal::unix::{SignalKind, signal},
@@ -40,33 +38,22 @@ async fn run_services(
     writer: WriterHandle,
     shutdown: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
-    let path = config.storage.data_dir.join("gravity.bin");
-    let map = tokio::task::spawn_blocking(move || Blocklist::open(&path)).await?;
-    let gravity = match map {
-        Ok(map) => Arc::new(map),
-        Err(OpenError::NotFound) => {
-            let lists = state.adlists.iter().filter(|l| l.enabled).cloned();
-            update_gravity(config.storage.data_dir.clone(), lists.collect()).await?
-        }
-        Err(error) => return Err(error.into()),
-    };
-    let (c, s, g) = (config.clone(), state.clone(), gravity.clone());
-    let snapshot = tokio::task::spawn_blocking(move || managed_policy(&c, &s, g)).await??;
-    let policy = Arc::new(ArcSwap::from_pointee(snapshot));
+    // DNS starts first: a gravity update never holds it up (SPEC-daemon §13.3).
+    let manager = Manager::new(config.clone(), state.clone(), writer.clone()).await?;
     let maintenance = &config.maintenance;
     let (sink, log) = Log::new(Limits {
         ring: maintenance.query_ring,
         pending: maintenance.query_ring,
         ..Limits::default()
     })?;
-    let daemon = Daemon::bind_managed(&config, policy.clone(), sink.clone(), &state)?;
+    let daemon = Daemon::bind_managed(&config, manager.policy(), sink.clone(), &state)?;
     let (dns_tx, dns_rx) = oneshot::channel();
     let (log_tx, log_rx) = oneshot::channel();
     let mut dns = tokio::task::spawn_local(daemon.run_until(async {
         let _ = dns_rx.await;
     }));
     let logger = tokio::task::spawn_local(log.run(
-        writer.clone(),
+        writer,
         Duration::from_secs(maintenance.flush_interval_secs),
         Duration::from_secs(u64::from(maintenance.retention_days) * 86400),
         async {
@@ -74,7 +61,6 @@ async fn run_services(
         },
     ));
     let (_requests, inbox) = mpsc::channel(REQUEST_QUEUE);
-    let manager = Manager::new(config.clone(), state, gravity, policy, writer);
     let unexpected =
         tokio::select! {_=shutdown=>false,()=manager.run(inbox)=>true,_=&mut dns=>true};
     let _ = dns_tx.send(());

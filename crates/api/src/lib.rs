@@ -5,4 +5,4 @@
 
 mod types;
 
-pub use types::{Edit, Error, Reply, Request};
+pub use types::{Edit, Error, Gravity, ListResult, Outcome, Reply, Request, Status};

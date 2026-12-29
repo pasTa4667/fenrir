@@ -74,10 +74,61 @@ pub type Reply<T> = oneshot::Sender<Result<T, Error>>;
 /// What the API asks the daemon.
 #[derive(Debug)]
 pub enum Request {
+    /// The overview.
+    Status(Reply<Status>),
     /// The managed state, for every `list` command.
     State(Reply<Managed>),
     /// Change it; answers whether anything changed.
     Edit(Edit, Reply<bool>),
+}
+
+/// The overview behind `fenrir status` (SPEC-api §4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    /// Blocklists and their last update.
+    pub gravity: Gravity,
+}
+
+/// The active gravity and the last update.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gravity {
+    /// Names in the active gravity.
+    pub entries: usize,
+    /// An update is running.
+    pub running: bool,
+    /// Number of the last finished update since the start; 0 = none yet.
+    pub run: u64,
+    /// Why the last update failed as a whole, if it did.
+    pub error: Option<String>,
+    /// How each enabled list fared in it.
+    pub lists: Vec<ListResult>,
+}
+
+/// How one list fared in an update (SPEC-gravity, "Failing lists").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListResult {
+    /// The adlist's ID.
+    pub id: u16,
+    /// Its URL or file.
+    pub source: String,
+    /// What went into the new gravity.
+    pub outcome: Outcome,
+    /// Why the download failed, for `Stale` and `Skipped`.
+    pub error: Option<String>,
+}
+
+/// What an update used for one list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// A new version.
+    Updated,
+    /// The saved copy, which is still current.
+    Unchanged,
+    /// The saved copy, because the download or its content was bad.
+    Stale,
+    /// Nothing: the same, but there's no saved copy.
+    Skipped,
 }
 
 /// Why a request was refused: an HTTP status and a text for humans.

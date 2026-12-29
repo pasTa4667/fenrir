@@ -11,14 +11,11 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use arc_swap::ArcSwap;
-use fenrir::{Config, Daemon, ManagedStartup, Manager, build_policy, managed_policy, open_managed};
-use fenrir_api::{Edit, Error, Request};
-use fenrir_blocklist::Blocklist;
+use fenrir::{Config, Daemon, ManagedStartup, Manager, build_policy, open_managed};
+use fenrir_api::{Edit, Error, Reply, Request, Status};
 use fenrir_pipeline::NoopSink;
 use fenrir_store::Managed;
 use fenrir_testkit::{FakeUpstream, QueryBuilder};
@@ -139,9 +136,14 @@ pub struct Live {
 
 impl Live {
     pub async fn start(dir: PathBuf) -> Self {
+        Self::start_with(dir, "").await
+    }
+
+    /// `extra` is appended to the config.
+    pub async fn start_with(dir: PathBuf, extra: &str) -> Self {
         let upstream = FakeUpstream::start().await;
         let mut config = Config::from_toml(&format!(
-            "[server]\nlisten=['127.0.0.1:0']\nrate_count=0\n[upstream]\nservers=['{}']",
+            "[server]\nlisten=['127.0.0.1:0']\nrate_count=0\n[upstream]\nservers=['{}']\n{extra}",
             upstream.addr()
         ))
         .unwrap();
@@ -150,14 +152,11 @@ impl Live {
         let startup = tokio::task::spawn_blocking(move || open_managed(&opened));
         let startup = startup.await.unwrap().unwrap();
         let state = startup.state.clone();
-        let gravity = Blocklist::open(&config.storage.data_dir.join("gravity.bin"));
-        let gravity = Arc::new(gravity.unwrap_or_else(|_| Blocklist::empty()));
-        let policy = managed_policy(&config, &state, gravity.clone()).unwrap();
-        let policy = Arc::new(ArcSwap::from_pointee(policy));
-        let daemon = Daemon::bind_managed(&config, policy.clone(), NoopSink, &state).unwrap();
-        let dns = daemon.udp_addrs()[0];
         let writer = startup.writer.handle();
-        let manager = Manager::new(config.clone(), state, gravity, policy, writer);
+        let manager = Manager::new(config.clone(), state.clone(), writer).await;
+        let manager = manager.unwrap();
+        let daemon = Daemon::bind_managed(&config, manager.policy(), NoopSink, &state).unwrap();
+        let dns = daemon.udp_addrs()[0];
         let (requests, inbox) = mpsc::channel(16);
         let tasks = [
             tokio::task::spawn_local(daemon.run()),
@@ -173,19 +172,23 @@ impl Live {
         }
     }
 
-    pub async fn edit(&self, edit: Edit) -> Result<bool, Error> {
+    /// Sends a request to the manager and waits for the answer.
+    async fn call<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, Error> {
         let (reply, answer) = oneshot::channel();
-        self.requests
-            .send(Request::Edit(edit, reply))
-            .await
-            .unwrap();
+        self.requests.send(request(reply)).await.unwrap();
         answer.await.unwrap()
     }
 
+    pub async fn edit(&self, edit: Edit) -> Result<bool, Error> {
+        self.call(|reply| Request::Edit(edit, reply)).await
+    }
+
     pub async fn state(&self) -> Managed {
-        let (reply, answer) = oneshot::channel();
-        self.requests.send(Request::State(reply)).await.unwrap();
-        answer.await.unwrap().unwrap()
+        self.call(Request::State).await.unwrap()
+    }
+
+    pub async fn status(&self) -> Status {
+        self.call(Request::Status).await.unwrap()
     }
 
     pub async fn stop(self) -> PathBuf {

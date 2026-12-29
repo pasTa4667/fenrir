@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use fenrir_api::{Edit, Error, Request};
-use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist};
+use fenrir_api::{Edit, Error, Gravity, Outcome, Request, Status};
+use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
 use fenrir_policy::PolicySnapshot;
 use fenrir_store::{Managed, WriterHandle};
 use tokio::sync::mpsc;
@@ -19,9 +19,13 @@ use tokio::time::Instant;
 use tracing::warn;
 
 use crate::edit::apply;
+use crate::gravity::Update;
 use crate::{Config, managed_policy, update_gravity};
 
-/// Owns the live state. Create it with the state the published policy was built from.
+/// The first retry after an update with a failed list; it doubles up to the regular interval.
+const FIRST_RETRY: Duration = Duration::from_secs(60);
+
+/// Owns the live state.
 pub struct Manager {
     config: Config,
     state: Managed,
@@ -29,35 +33,54 @@ pub struct Manager {
     policy: Arc<ArcSwap<PolicySnapshot>>,
     writer: WriterHandle,
     /// The running update, if any. Dropping the manager cancels it.
-    update: JoinSet<anyhow::Result<Arc<Blocklist>>>,
+    update: JoinSet<anyhow::Result<Update>>,
     /// The adlists the running update compiles.
     updating: AdlistSet,
     /// A list was added or enabled during the running update: do one more.
     rerun: bool,
     next_update: Instant,
+    retry: Duration,
+    /// What `fenrir status` shows of the last update.
+    last: Gravity,
 }
 
 impl Manager {
-    /// A manager for `state` and `gravity`, which `policy` was built from.
-    pub fn new(
-        config: Config,
-        state: Managed,
-        gravity: Arc<Blocklist>,
-        policy: Arc<ArcSwap<PolicySnapshot>>,
-        writer: WriterHandle,
-    ) -> Self {
-        let next_update = Instant::now() + interval(&config);
-        Self {
+    /// Maps the last gravity and builds the first policy. Without a usable gravity it starts with
+    /// an empty one and an update at once, so DNS never waits for a download (SPEC-daemon §13.3).
+    pub async fn new(config: Config, state: Managed, writer: WriterHandle) -> anyhow::Result<Self> {
+        let path = config.storage.data_dir.join("gravity.bin");
+        let opened = tokio::task::spawn_blocking(move || Blocklist::open(&path)).await?;
+        let now = Instant::now();
+        let (gravity, next_update) = match opened {
+            Ok(gravity) => (gravity, now + interval(&config)),
+            Err(error) => {
+                if !matches!(error, OpenError::NotFound) {
+                    warn!(%error, "gravity.bin is unusable");
+                }
+                warn!("no gravity yet: adlists don't block until the first update is done");
+                (Blocklist::empty(), now)
+            }
+        };
+        let gravity = Arc::new(gravity);
+        let policy = build(&config, &state, &gravity).await?;
+        Ok(Self {
             config,
             state,
             gravity,
-            policy,
+            policy: Arc::new(ArcSwap::new(policy)),
             writer,
             update: JoinSet::new(),
             updating: AdlistSet::EMPTY,
             rerun: false,
             next_update,
-        }
+            retry: FIRST_RETRY,
+            last: Gravity::default(),
+        })
+    }
+
+    /// The published policy, for the pipeline.
+    pub fn policy(&self) -> Arc<ArcSwap<PolicySnapshot>> {
+        self.policy.clone()
     }
 
     /// Serves `requests` and scheduled updates until cancelled.
@@ -78,8 +101,19 @@ impl Manager {
     /// The client may be gone by the time there's an answer; that's fine.
     async fn answer(&mut self, request: Request) {
         match request {
+            Request::Status(reply) => drop(reply.send(Ok(self.status()))),
             Request::State(reply) => drop(reply.send(Ok(self.state.clone()))),
             Request::Edit(edit, reply) => drop(reply.send(self.edit(edit).await)),
+        }
+    }
+
+    fn status(&self) -> Status {
+        Status {
+            gravity: Gravity {
+                entries: self.gravity.len(),
+                running: !self.update.is_empty(),
+                ..self.last.clone()
+            },
         }
     }
 
@@ -94,7 +128,7 @@ impl Manager {
         if !apply(&mut state, edit, &taken)? {
             return Ok(false);
         }
-        let policy = self.prepare(&state, &self.gravity).await;
+        let policy = build(&self.config, &state, &self.gravity).await;
         let policy = policy.map_err(|e| Error::new(400, format!("{e:#}")))?;
         self.save(state.clone())
             .await
@@ -105,17 +139,6 @@ impl Manager {
             self.request_update();
         }
         Ok(true)
-    }
-
-    /// Builds the complete policy on the blocking pool.
-    async fn prepare(
-        &self,
-        state: &Managed,
-        gravity: &Arc<Blocklist>,
-    ) -> anyhow::Result<Arc<PolicySnapshot>> {
-        let (config, state, gravity) = (self.config.clone(), state.clone(), gravity.clone());
-        let build = move || managed_policy(&config, &state, gravity).map(Arc::new);
-        tokio::task::spawn_blocking(build).await?
     }
 
     async fn save(&self, state: Managed) -> anyhow::Result<()> {
@@ -144,26 +167,54 @@ impl Manager {
     }
 
     /// Publishes the new gravity with the state as it is now, not as it was at the start.
-    async fn finish_update(&mut self, result: anyhow::Result<Arc<Blocklist>>) {
-        let published = match result {
-            Ok(gravity) => self.prepare(&self.state, &gravity).await.map(|policy| {
-                self.policy.store(policy);
-                self.gravity = gravity;
-            }),
+    async fn finish_update(&mut self, result: anyhow::Result<Update>) {
+        self.updating = AdlistSet::EMPTY;
+        self.last.run += 1;
+        let result = match result {
+            Ok(update) => {
+                self.last.lists = update.lists;
+                match update.gravity {
+                    Some(gravity) => self.publish(gravity).await,
+                    None => Ok(()),
+                }
+            }
             Err(error) => Err(error),
         };
-        if let Err(error) = published {
-            warn!(
-                error = format!("{error:#}"),
-                "gravity update failed; keeping the active policy"
-            );
+        self.last.error = result.err().map(|e| format!("{e:#}"));
+        if let Some(error) = &self.last.error {
+            warn!(error, "gravity update failed; keeping the active policy");
         }
-        self.updating = AdlistSet::EMPTY;
-        self.next_update = Instant::now() + interval(&self.config);
+        let failed = |o| matches!(o, Outcome::Stale | Outcome::Skipped);
+        let mut wait = interval(&self.config);
+        if self.last.error.is_some() || self.last.lists.iter().any(|l| failed(l.outcome)) {
+            wait = wait.min(self.retry);
+            self.retry = wait * 2;
+        } else {
+            self.retry = FIRST_RETRY;
+        }
+        self.next_update = Instant::now() + wait;
         if self.rerun {
             self.start_update();
         }
     }
+
+    async fn publish(&mut self, gravity: Arc<Blocklist>) -> anyhow::Result<()> {
+        let policy = build(&self.config, &self.state, &gravity).await?;
+        self.policy.store(policy);
+        self.gravity = gravity;
+        Ok(())
+    }
+}
+
+/// Builds the complete policy on the blocking pool.
+async fn build(
+    config: &Config,
+    state: &Managed,
+    gravity: &Arc<Blocklist>,
+) -> anyhow::Result<Arc<PolicySnapshot>> {
+    let (config, state, gravity) = (config.clone(), state.clone(), gravity.clone());
+    let build = move || managed_policy(&config, &state, gravity).map(Arc::new);
+    tokio::task::spawn_blocking(build).await?
 }
 
 fn interval(config: &Config) -> Duration {

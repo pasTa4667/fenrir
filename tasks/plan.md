@@ -632,7 +632,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 **Phase U: Live state**
 - [x] M5.1 `SPEC-api.md`, ADR-009, amendments
 - [x] M5.2 One owner for live state ⚠
-- [ ] M5.3 Start and update despite failing adlists
+- [x] M5.3 Start and update despite failing adlists
 - [ ] M5.4 Swap routes and upstreams while serving
 
 **Phase V: API and first commands**

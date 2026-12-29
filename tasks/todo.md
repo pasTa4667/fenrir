@@ -2248,20 +2248,20 @@ gravity updates go through it too.
 
 **Estimated scope:** M, about 300 lines
 
-### - [ ] M5.3 Start and update despite failing adlists
+### - [x] M5.3 Start and update despite failing adlists
 
 **Description:** Serve DNS before downloading, and skip lists that fail (SPEC-daemon §13.3,
 SPEC-gravity "Failing lists"). **Fixes a bug that exists today.**
 
 **Acceptance criteria:**
-- [ ] With no `gravity.bin` and every list down, DNS answers within a second and manual rules apply.
+- [x] With no `gravity.bin` and every list down, DNS answers within a second and manual rules apply.
       The lists load by themselves once they're reachable
-- [ ] One dead list doesn't stop the others. If all fail, the active gravity stays
-- [ ] Each list's last result is available for `fenrir status`
+- [x] One dead list doesn't stop the others. If all fail, the active gravity stays
+- [x] Each list's last result is available for `fenrir status`
 
 **Verification:**
-- [ ] Tests with a loopback HTTP server: one of three dead, all dead, recovery
-- [ ] E2E: a list whose hostname only resolves through the daemon itself loads on the first start
+- [x] Tests with a loopback HTTP server: one of three dead, all dead, recovery
+- [x] E2E: a list whose hostname only resolves through the daemon itself loads on the first start
 
 **Dependencies:** M5.2
 
