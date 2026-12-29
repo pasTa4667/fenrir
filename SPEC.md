@@ -145,7 +145,7 @@ was written and are pinned by `Cargo.lock`.
 | rusqlite | 0.43 (`bundled`) | SQLite persistence | store |
 | axum | 0.8 | HTTP API server | api |
 | serde_json | 1.0 | API and CLI JSON | api, fenrir |
-| reqwest | 0.13 (`default-features = false`, `rustls-no-provider`, `http2`) | HTTP client: list downloads, CLI → API, DoH | gravity, fenrir, encrypted-upstream |
+| reqwest | 0.13 (`default-features = false`, `rustls-no-provider`, `http2`) | HTTP client: list downloads, DoH | gravity, encrypted-upstream |
 | rustls / tokio-rustls | 0.23 / 0.26 (AWS-LC provider; hybrid PQ + classical TLS) | TLS for DoT, DoH and downloads | encrypted-upstream, gravity |
 | ring | 0.17 | Crypto primitives for DNSSEC signature checks | dnssec |
 | serde + toml | 1.0 / 1.2 | Config file | fenrir |

@@ -77,7 +77,7 @@ Sources: [SQLite PRAGMAs](https://www.sqlite.org/pragma.html),
 
 ## M5 additions
 
-> Written for M5.1, approved by Felix. Not built yet. No schema change.
+> Written for M5.1, approved by Felix. Built in M5.2 and M5.11. No schema change.
 
 - Edits use the existing `replace` with the whole state. It holds a few hundred rows and changes
   only when someone edits it, so targeted commands aren't worth their code.

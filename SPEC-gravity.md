@@ -65,7 +65,7 @@ time and counts; it is not a hermetic test or a claim about physical-Pi performa
 
 ## Failing lists, M5
 
-> Written for M5.1, approved by Felix. Not built yet. Replaces "no cached body means the update fails".
+> Written for M5.1, approved by Felix. Built in M5.3. Replaces "no cached body means the update fails".
 
 One bad list must not hold back the others. Per enabled list, an update ends in one of:
 

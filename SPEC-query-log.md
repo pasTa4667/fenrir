@@ -54,9 +54,10 @@ The pipeline allocation test must exercise the real sink, including queue wrap/d
 
 ## M5 additions
 
-> Written for M5.1, approved by Felix. Not built yet.
+> Written for M5.1, approved by Felix. Built in M5.10 and M5.11.
 
-- `Log::run` also takes a bounded receiver of read requests: a status summary, or recent events after
-  a sequence number. An event's sequence number is its position in everything the ring ever held,
+- `Log::run` also takes a bounded receiver of `Read` closures, which it runs between two events: that's
+  how `status` and `log` read counters and recent events. `Log::recent` returns events after a
+  sequence number. An event's sequence number is its position in everything the ring ever held,
   computed from one counter, so events don't grow.
 - One more top-N sketch, for blocked domains. Same bounds as the other two.

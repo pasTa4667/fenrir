@@ -2504,21 +2504,21 @@ printing.
 
 **Estimated scope:** S, about 10 lines plus the unit and guide
 
-### - [ ] M5.15 VM run and M5 closeout
+### - [x] M5.15 VM run and M5 closeout
 
 **Description:** Follow the guide on a fresh Debian ARM64 VM, as a stand-in for the Pi, and record the
 numbers. **Creates an OrbStack VM on the Mac.**
 
 **Acceptance criteria:**
-- [ ] The guide works word for word. The service survives a reboot, `kill -9`, reload, an upgrade and
+- [x] The guide works word for word. The service survives a reboot, `kill -9`, reload, an upgrade and
       a first boot without network, with the VM using Fenrir as its own DNS server
-- [ ] DNS latency with and without heavy API use, memory and binary size are recorded. Flooding the
+- [x] DNS latency with and without heavy API use, memory and binary size are recorded. Flooding the
       API causes no failed DNS query
-- [ ] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
+- [x] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
       clean, and the docs match the code
 
 **Verification:**
-- [ ] `bench/results/<date>-M5.md` holds commands, results and the final line count. Results are
+- [x] `bench/results/<date>-M5.md` holds commands, results and the final line count. Results are
       labelled VM; the Pi stays deferred
 
 **Dependencies:** M5.2–M5.14
@@ -2528,8 +2528,8 @@ numbers. **Creates an OrbStack VM on the Mac.**
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint Y: M5 done
-- [ ] Fenrir runs as a service on the VM and is managed fully through the CLI. Pi still deferred
+### - [x] Checkpoint Y: M5 done
+- [x] Fenrir runs as a service on the VM and is managed fully through the CLI. Pi still deferred
 - [ ] Felix reviews → push, then Gate G7
 
 ---

@@ -1,6 +1,6 @@
 # Module spec: api and CLI (M5)
 
-> Written for M5.1, approved by Felix (Gate G5, plan §13.2). Not built yet.
+> Written for M5.1, approved by Felix (Gate G5, plan §13.2). Built in M5.2–M5.14.
 > Package `fenrir-api` in `crates/api`, CLI in `crates/fenrir`. Access: ADR-009. Daemon side:
 > SPEC-daemon §13. Signatures are contracts, not code to add ahead of its task.
 
@@ -98,7 +98,7 @@ no DNS query and isn't logged. It doesn't follow CNAMEs, and the CLI says so.
 
 - **`/api/log`** reads the in-memory ring. `after` is a sequence number; without it, the newest
   `limit` events are returned. The response is `{"next", "missed", "events"}`, where `missed` counts
-  events the ring dropped before they were read. The CLI polls once a second and filters by itself.
+  events the ring dropped before they were read. The CLI polls once a second and filters by itself, starting with the last ten matching events.
 - **`/api/history`** reads `queries.db`, newest first. `since` and `until` are Unix milliseconds,
   default the last 24 hours. It walks the time index and filters in Rust, stopping at `limit`, at the
   end of the window or after 5 s. `{"complete": false}` means it ran out of time.
@@ -112,7 +112,7 @@ no DNS query and isn't logged. It doesn't follow CNAMEs, and the CLI says so.
 | Connections | 16 | Bounds memory and file descriptors |
 | Lifetime of a connection | 30 s | One rule covers slow headers, slow bodies and idle connections |
 | Request body | 64 KiB | |
-| History searches | one at a time | The blocking pool has 2 threads; the other stays free for gravity and edits |
+| History searches | one at a time, then 503 | The blocking pool has 2 threads; the other stays free for gravity and edits. The manager checks this, so a client that hangs up doesn't free the slot early |
 | Waiting requests to the daemon | 16, then 503 | |
 | Log page, history rows | 1,000 | |
 
@@ -121,7 +121,7 @@ Apart from the port, these are constants, not config.
 ## 8. Implementation shape
 
 - axum on the DNS runtime (ADR-001's finding). Handlers hold only `Send + Sync` state: a bounded
-  `mpsc` sender to the daemon, the token, and a one-permit semaphore.
+  `mpsc` sender to the daemon and the token.
 - **One request enum, one channel:** `enum Request { Edit(..), State(..), Status(..), … }`, each with
   a `oneshot` reply. The manager task answers them (SPEC-daemon §13.1).
 - A small `axum::serve::Listener` wraps tokio's and enforces the connection cap and the 30 s lifetime.
@@ -147,6 +147,8 @@ fenrir blocking on | off [--for 5m]
 
 - **Global options:** `--config` (default `/etc/fenrir/fenrir.toml`) and `--json` (print the response
   as it is).
+- The CLI speaks HTTP/1.0 over a plain socket. It needs no TLS, and so no HTTP client that loads
+  certificates.
 - The CLI reads the port and data directory from the config, then the token from
   `<data_dir>/cli.token`.
 - `--wildcard example.com` stores the regex `(^|\.)example\.com$` (SPEC §1.2).

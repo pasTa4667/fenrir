@@ -322,7 +322,7 @@ M5's additions are in §13.
 
 ## 13. M5 amendment: live management
 
-> Written for M5.1, approved by Felix. Not built yet. API and CLI: SPEC-api.
+> Written for M5.1, approved by Felix. Built in M5.2–M5.14. API and CLI: SPEC-api.
 
 ### 13.1 One owner for live state
 
@@ -353,7 +353,7 @@ storage and also holds after a restart. A list's URL never changes; the CLI remo
 
 ### 13.3 Startup and gravity updates
 
-- **DNS starts first.** Without a usable `gravity.bin`, the daemon serves with an empty blocklist,
+- **DNS starts first.** Without a usable `gravity.bin` (missing or damaged), the daemon serves with an empty blocklist,
   logs a warning, and starts an update at once. Manual rules, local records and routes work from the
   first query. M4 downloaded before binding, so a Pi that uses itself as DNS server could never start.
 - **One update at a time.** A request during an update joins it. If an edit adds or enables a list
