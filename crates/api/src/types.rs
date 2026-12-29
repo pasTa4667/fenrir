@@ -230,10 +230,14 @@ pub struct Top {
 pub struct Upstream {
     /// As in the config.
     pub address: String,
+    /// Only for a route's names, not a default upstream.
+    pub conditional: bool,
     /// Smoothed round-trip time; `None` before the first answer.
     pub rtt_ms: Option<u64>,
     /// `false` while it's skipped after failures.
     pub healthy: bool,
+    /// Why the last attempt failed; `None` after an answer.
+    pub error: Option<String>,
 }
 
 /// Whether blocking is on.

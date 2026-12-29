@@ -1,8 +1,8 @@
 //! One DoH server: a query is a `POST`, and one HTTP/2 connection carries them all.
 
-use std::cell::Cell;
 use std::net::{IpAddr, SocketAddr};
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 
 use fenrir_dns_wire::{QueryKey, age_ttls, response_matches, strip_padding, write_padded_query};
@@ -33,7 +33,7 @@ pub struct DohTransport {
     client: Client,
     url: Url,
     /// A request that outlives its attempt is running, or may be; see [`Keeper`].
-    kept: Rc<Cell<bool>>,
+    kept: Arc<AtomicBool>,
 }
 
 /// Whether `url` can be a DoH server: `https`, a host, and no password, query or fragment.
@@ -73,7 +73,7 @@ impl DohTransport {
         Ok(Self {
             client: client.build().map_err(Error::Client)?,
             url,
-            kept: Rc::default(),
+            kept: Arc::default(),
         })
     }
 }
@@ -118,17 +118,17 @@ impl Transport for DohTransport {
 /// The one request per server that runs on after its attempt gave up. `reqwest` drops a handshake
 /// with the request that started it, so without this, attempts shorter than a handshake would never
 /// get a connection. It also keeps the pings going that find a dead one.
-struct Keeper(Rc<Cell<bool>>);
+struct Keeper(Arc<AtomicBool>);
 
 impl Keeper {
-    fn claim(kept: &Rc<Cell<bool>>) -> Option<Self> {
-        (!kept.replace(true)).then(|| Self(Rc::clone(kept)))
+    fn claim(kept: &Arc<AtomicBool>) -> Option<Self> {
+        (!kept.swap(true, Relaxed)).then(|| Self(Arc::clone(kept)))
     }
 }
 
 impl Drop for Keeper {
     fn drop(&mut self) {
-        self.0.set(false);
+        self.0.store(false, Relaxed);
     }
 }
 

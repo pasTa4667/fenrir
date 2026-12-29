@@ -191,3 +191,4 @@ recommendations. Nothing is pushed; checkpoint reviews are left for Felix.
 | 127 | M7.1 | The wrong clock is fixed outside Fenrir: the install guide sets the time server by IP address in `systemd-timesyncd`, so NTP needs no DNS. | deploy/README.md |
 | 128 | M7.6 | No new fuzz target: the DoH body goes through the reply functions that `dns_response_walk` already fuzzes, and that target now covers padding removal, `Age` and address extraction too. | fuzz/fuzz_targets/dns_response_walk.rs |
 | 129 | M7.6 | `testkit` uses axum's `http2` feature and `tokio-rustls` for its DoH server. Both are test-only and not in the binary. Its certificates are committed test fixtures; the CA's key was deleted. | crates/testkit/fixtures/README.md |
+| 130 | M7.7 | A TLS failure is logged as a warning once per change of reason, not per query. `fenrir status` keeps the reason until the next answer. | crates/upstream/src/forwarder.rs |

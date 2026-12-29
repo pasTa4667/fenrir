@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use crate::UpstreamError;
+
 /// Consecutive failures that make an upstream unhealthy.
 const UNHEALTHY_AFTER: u32 = 3;
 /// First backoff once unhealthy, and its cap.
@@ -30,6 +32,8 @@ pub(crate) struct Health {
     retry_at: Cell<Option<Instant>>,
     /// The next backoff once (still) unhealthy.
     backoff: Cell<Duration>,
+    /// Why the last attempt failed; `None` after an answer.
+    pub(crate) error: Cell<Option<UpstreamError>>,
 }
 
 impl Default for Health {
@@ -40,6 +44,7 @@ impl Default for Health {
             failures: Cell::new(0),
             retry_at: Cell::new(None),
             backoff: Cell::new(INITIAL_BACKOFF),
+            error: Cell::new(None),
         }
     }
 }
@@ -96,6 +101,7 @@ impl Health {
         self.failures.set(0);
         self.retry_at.set(None);
         self.backoff.set(INITIAL_BACKOFF);
+        self.error.set(None);
     }
 
     /// A failed attempt: timeout, I/O error, or a REFUSED/NOTIMP/FORMERR reply.

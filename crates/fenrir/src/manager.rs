@@ -90,7 +90,7 @@ impl Manager {
         };
         let gravity = Arc::new(gravity);
         let policy = build(config.clone(), &state, &gravity).await?;
-        let resolver = Resolver::new(&config.upstream, &state.routes)?;
+        let resolver = Resolver::new(&config.upstream, &state.routes).await?;
         Ok(Self {
             started: now,
             config,
@@ -332,7 +332,7 @@ impl Manager {
         if let Some((enabled, _)) = self.switch {
             config.blocking.enabled = enabled;
         }
-        let table = self.resolver.table(&config.upstream, &state.routes)?;
+        let table = self.resolver.table(&config.upstream, &state.routes).await?;
         Ok((build(config, state, gravity).await?, table))
     }
 

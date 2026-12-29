@@ -2693,18 +2693,18 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** M
 
-### - [ ] M7.7 Daemon: `https://` upstreams
+### - [x] M7.7 Daemon: `https://` upstreams
 
 **Description:** Configure DoH, and show which protocol each upstream uses.
 
 **Acceptance criteria:**
-- [ ] The `https://` form from G7-3 works at startup and through SIGHUP. DoT and DoH upstreams can
+- [x] The `https://` form from G7-3 works at startup and through SIGHUP. DoT and DoH upstreams can
       be mixed
-- [ ] `fenrir status` shows the protocol per upstream and warns when the default upstream is plaintext
+- [x] `fenrir status` shows the protocol per upstream and warns when the default upstream is plaintext
 
 **Verification:**
-- [ ] E2E: failover from a dead DoT upstream to a DoH one, and back
-- [ ] Manual, opt-in internet: DoH to Quad9 uses HTTP/2
+- [x] E2E: failover from a dead DoT upstream to a DoH one, and back
+- [x] Manual, opt-in internet: DoH to Quad9 uses HTTP/2
 
 **Dependencies:** M7.5, M7.6
 

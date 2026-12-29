@@ -1,6 +1,6 @@
 //! Runtime wiring: one local runtime, route-isolated resolvers and shared UDP/TCP policy.
 use crate::Config;
-use crate::config::{UpstreamAddr, UpstreamConfig};
+use crate::config::{UpstreamConfig, UpstreamServer};
 use anyhow::{Context, ensure};
 use arc_swap::ArcSwap;
 use fenrir_api::Upstream;
@@ -9,6 +9,7 @@ use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
 };
 use fenrir_dns_wire::{NameBuf, QueryKey};
+use fenrir_encrypted_upstream::DohTransport;
 use fenrir_pipeline::{Pipeline, QueryEventSink};
 use fenrir_policy::PolicySnapshot;
 use fenrir_store::Route;
@@ -18,11 +19,13 @@ use fenrir_upstream::{
 };
 use std::{cell::RefCell, future::Future, net::SocketAddr, rc::Rc, sync::Arc, time::Duration};
 use tokio::{task::JoinSet, time::Instant};
-/// Concrete transport dispatch (ADR-005); encrypted transports join in M7.
+/// Concrete transport dispatch (ADR-005).
 #[derive(Debug)]
 pub enum UpstreamTransport {
     /// UDP with TCP fallback on truncation.
     Do53(Do53Transport),
+    /// DNS over HTTPS.
+    Doh(DohTransport),
 }
 impl Transport for UpstreamTransport {
     async fn exchange(
@@ -34,6 +37,7 @@ impl Transport for UpstreamTransport {
     ) -> Result<(), UpstreamError> {
         match self {
             Self::Do53(t) => t.exchange(query, key, deadline, out).await,
+            Self::Doh(t) => t.exchange(query, key, deadline, out).await,
         }
     }
 }
@@ -46,14 +50,18 @@ pub(crate) type Table = Vec<(RouteId, UpstreamConfig, Rc<Forward>)>;
 pub struct Resolver(Rc<RefCell<Table>>);
 impl Resolver {
     /// Resolvers for the default upstreams and every conditional route.
-    pub fn new(config: &UpstreamConfig, routes: &[Route]) -> anyhow::Result<Self> {
+    pub async fn new(config: &UpstreamConfig, routes: &[Route]) -> anyhow::Result<Self> {
         let resolver = Self::default();
-        resolver.set(resolver.table(config, routes)?);
+        resolver.set(resolver.table(config, routes).await?);
         Ok(resolver)
     }
     /// The table for new settings. A resolver whose settings didn't change is kept, with its health
     /// data.
-    pub(crate) fn table(&self, config: &UpstreamConfig, routes: &[Route]) -> anyhow::Result<Table> {
+    pub(crate) async fn table(
+        &self,
+        config: &UpstreamConfig,
+        routes: &[Route],
+    ) -> anyhow::Result<Table> {
         let mut wanted = vec![(RouteId::DEFAULT, config.clone())];
         for route in routes {
             let servers = route_servers(&route.servers)?;
@@ -63,28 +71,41 @@ impl Resolver {
             };
             wanted.push((RouteId(u16::from(route.id)), config));
         }
-        let current = self.0.borrow();
-        let entry = |(id, config): (RouteId, UpstreamConfig)| {
-            let kept = current.iter().find(|r| r.0 == id && r.1 == config);
-            let resolver = kept.map_or_else(|| Rc::new(forward(&config)), |r| r.2.clone());
-            (id, config, resolver)
-        };
-        Ok(wanted.into_iter().map(entry).collect())
+        let mut table = Table::new();
+        for (id, config) in wanted {
+            let kept = self
+                .0
+                .borrow()
+                .iter()
+                .find(|r| r.0 == id && r.1 == config)
+                .cloned();
+            table.push(match kept {
+                Some(entry) => entry,
+                None => {
+                    let resolver = Rc::new(forward(&config).await?);
+                    (id, config, resolver)
+                }
+            });
+        }
+        Ok(table)
     }
     /// Every upstream and how it's doing, default ones first.
     pub(crate) fn status(&self) -> Vec<Upstream> {
         let table = self.0.borrow();
-        let upstreams = table.iter().flat_map(|(_, config, resolver)| {
+        let mut upstreams = Vec::new();
+        for (route, config, resolver) in table.iter() {
             let health = resolver.inner().health();
-            config.servers.iter().zip(health.collect::<Vec<_>>())
-        });
-        let status =
-            |(server, (rtt, healthy)): (&UpstreamAddr, (Option<Duration>, bool))| Upstream {
-                address: server.0.to_string(),
-                rtt_ms: rtt.map(|rtt| u64::try_from(rtt.as_millis()).unwrap_or(u64::MAX)),
-                healthy,
-            };
-        upstreams.map(status).collect()
+            for (server, (rtt, healthy, error)) in config.servers.iter().zip(health) {
+                upstreams.push(Upstream {
+                    address: server.to_string(),
+                    conditional: *route != RouteId::DEFAULT,
+                    rtt_ms: rtt.map(|rtt| u64::try_from(rtt.as_millis()).unwrap_or(u64::MAX)),
+                    healthy,
+                    error: error.map(|e| e.to_string()),
+                });
+            }
+        }
+        upstreams
     }
     /// Publishes `table`. Queries in flight finish on the resolver they started with.
     pub(crate) fn set(&self, table: Table) {
@@ -113,28 +134,37 @@ impl Resolve for Resolver {
         }
     }
 }
-/// A route's newline-separated upstreams.
-pub(crate) fn route_servers(text: &str) -> anyhow::Result<Vec<UpstreamAddr>> {
-    let servers: Result<Vec<UpstreamAddr>, _> = text.lines().map(str::parse).collect();
-    let servers = servers.map_err(anyhow::Error::msg)?;
+/// A route's newline-separated upstreams: plaintext only, for servers in the LAN.
+pub(crate) fn route_servers(text: &str) -> anyhow::Result<Vec<UpstreamServer>> {
+    let servers = text.lines().map(|s| s.parse().map(UpstreamServer::Plain));
+    let servers: Vec<_> = servers
+        .collect::<Result<_, _>>()
+        .map_err(anyhow::Error::msg)?;
     ensure!(
         (1..=255).contains(&servers.len()),
         "a route needs 1 to 255 upstreams"
     );
     Ok(servers)
 }
-fn forward(config: &UpstreamConfig) -> Forward {
-    let servers = config.servers.iter();
-    Coalescing::new(Forwarder::new(
-        servers
-            .map(|a| UpstreamTransport::Do53(Do53Transport::new(a.0)))
-            .collect(),
-        ForwarderOptions {
-            attempt_timeout: config.attempt_timeout(),
-            total_deadline: config.total_deadline(),
-            max_outstanding: config.max_outstanding,
-        },
-    ))
+async fn forward(config: &UpstreamConfig) -> anyhow::Result<Forward> {
+    let mut upstreams = Vec::new();
+    for server in config.servers.clone() {
+        upstreams.push(match server {
+            UpstreamServer::Plain(addr) => UpstreamTransport::Do53(Do53Transport::new(addr.0)),
+            UpstreamServer::Doh { url, ip } => {
+                // Reads the system's certificates.
+                let roots = config.roots.clone();
+                let new = move || DohTransport::new(&url, ip, &roots);
+                UpstreamTransport::Doh(tokio::task::spawn_blocking(new).await??)
+            }
+        });
+    }
+    let options = ForwarderOptions {
+        attempt_timeout: config.attempt_timeout(),
+        total_deadline: config.total_deadline(),
+        max_outstanding: config.max_outstanding,
+    };
+    Ok(Coalescing::new(Forwarder::new(upstreams, options)))
 }
 type Handler<S> = Pipeline<Resolver, S>;
 /// Bound DNS service; S is the real query-log sink in production.
@@ -227,26 +257,31 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_new_table_keeps_the_resolvers_whose_settings_did_not_change() {
+    #[tokio::test(flavor = "local")]
+    async fn a_new_table_keeps_the_resolvers_whose_settings_did_not_change() {
         let mut config = UpstreamConfig::default();
         let routes = [route(1, "192.0.2.1"), route(2, "192.0.2.2:5353")];
-        let resolver = Resolver::new(&config, &routes).unwrap();
+        let resolver = Resolver::new(&config, &routes).await.unwrap();
         let before = resolver.0.borrow().clone();
         let same = |table: &Table, i: usize| Rc::ptr_eq(&table[i].2, &before[i].2);
 
         let changed = [route(1, "192.0.2.1:53"), route(2, "192.0.2.3")];
-        let table = resolver.table(&config, &changed).unwrap();
+        let table = resolver.table(&config, &changed).await.unwrap();
         assert!(same(&table, 0) && same(&table, 1) && !same(&table, 2));
 
         config.servers.pop();
-        let table = resolver.table(&config, &routes).unwrap();
+        let table = resolver.table(&config, &routes).await.unwrap();
         assert!(!same(&table, 0) && same(&table, 1) && same(&table, 2));
         config.attempt_timeout_ms += 1;
-        assert!(!same(&resolver.table(&config, &routes).unwrap(), 1));
+        assert!(!same(&resolver.table(&config, &routes).await.unwrap(), 1));
 
-        for servers in ["", "nas", "192.0.2.1\n\n192.0.2.2"] {
-            assert!(resolver.table(&config, &[route(1, servers)]).is_err());
+        for servers in [
+            "",
+            "nas",
+            "192.0.2.1\n\n192.0.2.2",
+            "https://a.test/#192.0.2.1",
+        ] {
+            assert!(resolver.table(&config, &[route(1, servers)]).await.is_err());
         }
     }
 }

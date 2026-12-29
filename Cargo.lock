@@ -553,6 +553,7 @@ dependencies = [
  "fenrir-cache",
  "fenrir-dns-server",
  "fenrir-dns-wire",
+ "fenrir-encrypted-upstream",
  "fenrir-gravity",
  "fenrir-pipeline",
  "fenrir-policy",

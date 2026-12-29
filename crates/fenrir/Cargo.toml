@@ -19,6 +19,7 @@ fenrir-gravity.workspace = true
 fenrir-query-log.workspace = true
 fenrir-dns-server.workspace = true
 fenrir-dns-wire.workspace = true
+fenrir-encrypted-upstream.workspace = true
 fenrir-pipeline.workspace = true
 fenrir-policy.workspace = true
 fenrir-upstream.workspace = true

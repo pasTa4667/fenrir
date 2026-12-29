@@ -58,7 +58,7 @@ pub async fn bind(config: &Config) -> anyhow::Result<Daemon<NoopSink>> {
     let update = update_gravity(dir, state.adlists.clone()).await?;
     let gravity = update.gravity.unwrap();
     let policy = ArcSwap::from_pointee(managed_policy(&config, &state, gravity)?);
-    let resolver = Resolver::new(&config.upstream, &state.routes)?;
+    let resolver = Resolver::new(&config.upstream, &state.routes).await?;
     Daemon::bind(&config, Arc::new(policy), NoopSink, resolver)
 }
 
@@ -160,11 +160,16 @@ impl Live {
     /// `extra` is appended to the config.
     pub async fn start_with(dir: PathBuf, extra: &str) -> Self {
         let upstream = FakeUpstream::start().await;
-        let mut config = Config::from_toml(&format!(
+        let config = Config::from_toml(&format!(
             "[server]\nlisten=['127.0.0.1:0']\nrate_count=0\n[upstream]\nservers=['{}']\n{extra}",
             upstream.addr()
         ))
         .unwrap();
+        Self::start_config(dir, config, upstream).await
+    }
+
+    /// `upstream` is only kept alive.
+    pub async fn start_config(dir: PathBuf, mut config: Config, upstream: FakeUpstream) -> Self {
         config.storage.data_dir = dir;
         let opened = config.clone();
         let startup = tokio::task::spawn_blocking(move || open_managed(&opened));

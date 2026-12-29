@@ -110,7 +110,7 @@ async fn grouped_clients_local_records_routes_and_cname_cache_are_isolated() -> 
         &c,
         policy,
         NoopSink,
-        Resolver::new(&c.upstream, &state.routes)?,
+        Resolver::new(&c.upstream, &state.routes).await?,
     )?;
     let addrs = daemon.udp_addrs();
     let (stop, stopped) = tokio::sync::oneshot::channel();

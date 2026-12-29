@@ -609,10 +609,22 @@ fn status(s: Status) -> String {
         ],
     ];
     for upstream in s.upstreams {
-        let rtt = upstream.rtt_ms.map(|ms| format!(", {ms} ms"));
-        let failing = if upstream.healthy { "" } else { ", failing" };
-        let text = upstream.address + &rtt.unwrap_or_default() + failing;
-        rows.push(["Upstream".into(), text]);
+        let mut text = upstream.address;
+        let label = if upstream.conditional {
+            "Route"
+        } else {
+            "Upstream"
+        };
+        if !upstream.conditional && !text.starts_with("https:") {
+            text += ", not encrypted";
+        }
+        if let Some(ms) = upstream.rtt_ms {
+            text += &format!(", {ms} ms");
+        }
+        if let Some(error) = upstream.error {
+            text += &format!(", failing: {error}");
+        }
+        rows.push([label.into(), text]);
     }
     let total: u64 = s.queries.iter().sum();
     rows.push(["Queries".into(), total.to_string()]);

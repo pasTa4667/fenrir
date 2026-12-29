@@ -18,7 +18,7 @@ use rand::SeedableRng;
 use rand::rngs::SmallRng;
 use rand::seq::IteratorRandom;
 use tokio::time::Instant;
-use tracing::trace;
+use tracing::{trace, warn};
 
 use crate::health::Health;
 use crate::{Resolve, ResolveError, ResolveMeta, RouteId, Transport, UpstreamError};
@@ -94,12 +94,12 @@ impl<T: Transport> Forwarder<T> {
         &self.upstreams
     }
 
-    /// Each upstream's smoothed RTT, and whether it's in use now, in configuration order.
-    pub fn health(&self) -> impl Iterator<Item = (Option<Duration>, bool)> {
+    /// In configuration order: each upstream's smoothed RTT, whether it's in use now, and why its
+    /// last attempt failed, if it did.
+    pub fn health(&self) -> impl Iterator<Item = (Option<Duration>, bool, Option<UpstreamError>)> {
         let now = Instant::now();
-        self.health
-            .iter()
-            .map(move |h| (h.srtt(), h.available(now)))
+        let health = self.health.iter();
+        health.map(move |h| (h.srtt(), h.available(now), h.error.get()))
     }
 
     /// The next upstream to try (SPEC-upstream §6), or `None` if every one failed fast.
@@ -170,6 +170,13 @@ impl<T: Transport> Resolve for Forwarder<T> {
             let deadline = attempt_end.min(total);
             let result = upstream.exchange(&mut query, key, deadline, out).await;
             let end = Instant::now();
+            if let Err(error) = result
+                && health.error.replace(Some(error)) != Some(error)
+                && matches!(error, UpstreamError::Tls(_))
+            {
+                // Once, not for every query: nothing but a human can fix this.
+                warn!(upstream = index, %error, "no encrypted connection to the upstream");
+            }
             match result {
                 Ok(()) if refuses(out) => {
                     trace!(upstream = index, "upstream refused, failing over");

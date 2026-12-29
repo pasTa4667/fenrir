@@ -12,6 +12,14 @@
 [upstream]
 # Who answers what isn't blocked.
 # servers = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"]
+#
+# Encrypted (DNS over HTTPS), so the provider can't read or change it. The IP address after the # is
+# required. If the encrypted connection fails, names don't resolve: Fenrir never falls back to
+# plaintext, and doesn't accept a mix of both.
+# servers = [
+#     "https://dns.quad9.net/dns-query#9.9.9.9",
+#     "https://dns.quad9.net/dns-query#149.112.112.112",
+# ]
 
 [blocking]
 # How a blocked name is answered: NULL (0.0.0.0 and ::), IP, IP-NODATA-AAAA, NXDOMAIN or NODATA.

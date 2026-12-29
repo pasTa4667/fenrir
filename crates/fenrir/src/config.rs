@@ -1,6 +1,7 @@
 //! The TOML config file (SPEC-daemon §3). Every key is optional; defaults come from the
 //! module specs. Unknown keys are errors, so a typo never silently falls back to a default.
 
+use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -9,6 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, bail, ensure};
 use fenrir_cache::CacheOptions;
 use fenrir_dns_server::IpNet;
+use fenrir_encrypted_upstream::is_doh_url;
 use serde::Deserialize;
 
 /// The whole config file.
@@ -311,23 +313,31 @@ impl Default for ServerConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct UpstreamConfig {
     /// Upstream resolvers, in order. Default: Quad9 (D2).
-    pub servers: Vec<UpstreamAddr>,
+    pub servers: Vec<UpstreamServer>,
     /// One attempt's timeout.
     pub attempt_timeout_ms: u64,
     /// The whole query's deadline.
     pub total_deadline_ms: u64,
     /// Upstream queries in flight at once.
     pub max_outstanding: usize,
+    /// For tests: the only authorities trusted for encrypted upstreams, DER. Not a config key.
+    #[serde(skip)]
+    pub roots: Vec<Vec<u8>>,
 }
 
 impl Default for UpstreamConfig {
     fn default() -> Self {
         let quad9 = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"];
         Self {
-            servers: quad9.iter().filter_map(|s| s.parse().ok()).collect(),
+            servers: quad9
+                .iter()
+                .filter_map(|s| s.parse().ok())
+                .map(UpstreamServer::Plain)
+                .collect(),
             attempt_timeout_ms: 1_000,
             total_deadline_ms: 4_000,
             max_outstanding: 256,
+            roots: Vec::new(),
         }
     }
 }
@@ -378,6 +388,51 @@ impl Default for LogConfig {
     fn default() -> Self {
         Self {
             level: "info".to_owned(),
+        }
+    }
+}
+
+/// A default upstream, as written in the config.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum UpstreamServer {
+    /// Plaintext DNS over UDP and TCP.
+    Plain(UpstreamAddr),
+    /// DNS over HTTPS: `"https://NAME/PATH#IP"` (SPEC-daemon §14).
+    Doh {
+        /// The part before the `#`; the certificate must be valid for its host.
+        url: String,
+        /// Where to connect to, so that no DNS is needed to find the DNS server.
+        ip: IpAddr,
+    },
+}
+
+impl TryFrom<String> for UpstreamServer {
+    type Error = String;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        if !s.starts_with("https:") {
+            let addr = s.parse().map(Self::Plain);
+            return addr.map_err(|e: String| e + ", or https://NAME/PATH#IP");
+        }
+        let (url, ip) = s.split_once('#').unwrap_or((&s, ""));
+        match ip.parse() {
+            Ok(ip) if is_doh_url(url) => Ok(Self::Doh {
+                url: url.to_owned(),
+                ip,
+            }),
+            _ => Err(format!(
+                "invalid upstream {s:?}: expected https://NAME/PATH#IP, with the server's IP address"
+            )),
+        }
+    }
+}
+
+impl fmt::Display for UpstreamServer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain(addr) => write!(f, "{}", addr.0),
+            Self::Doh { url, ip } => write!(f, "{url}#{ip}"),
         }
     }
 }
@@ -479,6 +534,12 @@ impl Config {
         if u.servers.is_empty() || u.servers.len() > 255 {
             bail!("upstream.servers needs 1 to 255 entries");
         }
+        let encrypted = |s: &UpstreamServer| matches!(s, UpstreamServer::Doh { .. });
+        ensure!(
+            u.servers.iter().all(encrypted) || !u.servers.iter().any(encrypted),
+            "upstream.servers mixes encrypted and plaintext servers: when the encrypted ones fail, \
+             everything would go out in plaintext"
+        );
         ensure!(
             u.attempt_timeout_ms >= 1,
             "upstream.attempt_timeout_ms must be at least 1"
@@ -524,7 +585,7 @@ mod tests {
         assert_eq!(c.server.tcp_connections, 64);
         assert_eq!(c.server.tcp_idle_timeout(), Duration::from_secs(10));
         assert!(c.server.extra_networks.is_empty());
-        let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
+        let servers: Vec<String> = c.upstream.servers.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             servers,
             ["9.9.9.9:53", "149.112.112.112:53", "[2620:fe::fe]:53"]
@@ -577,7 +638,7 @@ mod tests {
             .map(|n| n.0.to_string())
             .collect();
         assert_eq!(nets, ["10.8.0.0/24", "fd00::/8"]);
-        let servers: Vec<String> = c.upstream.servers.iter().map(|a| a.0.to_string()).collect();
+        let servers: Vec<String> = c.upstream.servers.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             servers,
             ["192.0.2.1:53", "192.0.2.2:5353", "[2001:db8::1]:54"]
@@ -586,6 +647,17 @@ mod tests {
         assert_eq!(c.upstream.total_deadline(), Duration::from_millis(20));
         assert_eq!(c.upstream.max_outstanding, 3);
         assert_eq!(c.log.level, "fenrir=trace");
+    }
+
+    #[test]
+    fn config_reads_encrypted_upstreams() {
+        let servers = [
+            "https://dns.quad9.net/dns-query#9.9.9.9",
+            "https://dns.example:8443/#2001:db8::1",
+        ];
+        let c = Config::from_toml(&format!("[upstream]\nservers = {servers:?}")).unwrap();
+        let read: Vec<String> = c.upstream.servers.iter().map(|s| s.to_string()).collect();
+        assert_eq!(read, servers);
     }
 
     #[test]
@@ -625,6 +697,22 @@ mod tests {
             (
                 "[upstream]\nservers = [\"quad9\"]",
                 "invalid upstream address",
+            ),
+            (
+                "[upstream]\nservers = [\"https://dns.quad9.net/dns-query\"]",
+                "with the server's IP address",
+            ),
+            (
+                "[upstream]\nservers = [\"https://#9.9.9.9\"]",
+                "expected https://NAME/PATH#IP",
+            ),
+            (
+                "[upstream]\nservers = [\"tls://9.9.9.9#dns.quad9.net\"]",
+                "invalid upstream address",
+            ),
+            (
+                "[upstream]\nservers = [\"9.9.9.9\", \"https://dns.quad9.net/dns-query#9.9.9.9\"]",
+                "mixes encrypted and plaintext",
             ),
         ];
         for (text, expected) in cases {
