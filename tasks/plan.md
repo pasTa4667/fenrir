@@ -8,7 +8,8 @@
 > runtime checks pass. See `bench/results/2026-12-18-M4.md`. Physical-Pi tests deferred.
 > M4 is pushed (`c94b950`) and hosted CI is green on it.
 > **M5 (§13) is approved, with the condition to keep it small.** Its docs (M5.1) are
-> done, and no code is written yet. **M7 (§14) is planned, not approved** (Gate G7). M6 (DHCP) is skipped for
+> done. **M7 (§14) is approved with Gate G7's recommendations: DoH only, no DoT** (decision-log
+> #107). Both are built in one autonomous run from 2026-12-29. M6 (DHCP) is skipped for
 > now; M8 and M9 are not planned yet.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
@@ -686,7 +687,10 @@ M5.1 ── M5.2 ─┬─ M5.3 ────────────────
 | A leaked or guessed token | Med | Loopback only, a 256-bit token, a test that walks every route |
 | History search is slow on an SD card | Med | 5 s limit. An index would be a schema change, so ask first |
 
-## 14. M7 plan: Encrypted upstream (awaiting Gate G7)
+## 14. M7 plan: Encrypted upstream (Gate G7 passed: DoH only)
+
+> **G7-6 picked DoH only.** M7.3 and M7.4 (DoT) and the `tls://` half of M7.5 are dropped. The text
+> below keeps the original plan; [`todo.md`](todo.md) marks what was dropped.
 
 ### 14.1 Goal and scope
 

@@ -159,3 +159,13 @@ and limited this step to docs. The entries below are choices made while writing 
 | 104 | M5.1 | SIGHUP reloads `[upstream]` and `[blocking]` only. It no longer re-reads interface addresses as ADR-007 said, because the lazy refresh covers it. | SPEC-daemon §13.4, ADR-007 |
 | 105 | M5.1 | Dropped: offline `gravity update`, systemd readiness, paging, error codes, the exact list line in `fenrir query`, a separate stats command. | plan §13.3 |
 | 106 | M5.1 review | **Felix dropped the password login and approved the rest of the docs.** Following from that: the API is loopback only with no LAN option, every request needs the token (no open health check), and `aws-lc-rs` and nix `term` aren't needed. Remote use goes through SSH. This narrows D4. | ADR-009, SPEC-api |
+
+# Decision log: M5 + M7 autonomous run (from 2026-12-29)
+
+Felix asked for M5 and M7 to be implemented in one autonomous run, with decisions logged here and the
+implementation kept to the minimum. That instruction is taken as approval of Gate G7's
+recommendations. Nothing is pushed; checkpoint reviews are left for Felix.
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 107 | Gate G7 | Recommendations taken: never fall back to plaintext (G7-1), the config syntax (G7-3), a `Tls` error variant (G7-5) and **DoH only, no DoT** (G7-6). M7.3, M7.4 and the `tls://` half of M7.5 are dropped, so `tokio-rustls` isn't needed. The default upstream (G7-2) is decided after M7.8. | plan §14.2 |
