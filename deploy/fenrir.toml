@@ -1,0 +1,29 @@
+# Fenrir's settings: /etc/fenrir/fenrir.toml. Everything is optional; the values shown are the
+# defaults. Check changes with `fenrir check-config`.
+#
+# `sudo systemctl reload fenrir` applies [upstream] and [blocking]; the rest needs a restart.
+# Lists, rules, groups, clients, records and routes aren't set here, but with the `fenrir` command.
+
+[server]
+# listen = ["0.0.0.0:53", "[::]:53"]
+# Only this machine's own networks get answers. Add others here, such as a VPN's.
+# extra_networks = ["10.8.0.0/24"]
+
+[upstream]
+# Who answers what isn't blocked.
+# servers = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"]
+
+[blocking]
+# How a blocked name is answered: NULL (0.0.0.0 and ::), IP, IP-NODATA-AAAA, NXDOMAIN or NODATA.
+# mode = "NULL"
+
+[maintenance]
+# gravity_interval_secs = 86400   # how often the adlists are downloaded
+# retention_days = 30             # how long queries are kept in the log
+
+[api]
+# The `fenrir` command talks to this port, on 127.0.0.1 only.
+# port = 8053
+
+[log]
+# level = "info"

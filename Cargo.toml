@@ -30,7 +30,7 @@ fenrir-api = { path = "crates/api" }
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }
 socket2 = { version = "0.6", features = ["all"] }
-nix = { version = "0.32", default-features = false, features = ["socket", "uio", "net"] }
+nix = { version = "0.32", default-features = false, features = ["socket", "uio", "net", "user"] }
 rand = "0.10"
 hickory-proto = { version = "0.26", default-features = false, features = ["std"] }
 

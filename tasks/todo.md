@@ -2484,18 +2484,18 @@ printing.
 
 **Estimated scope:** S, about 60 lines
 
-### - [ ] M5.14 systemd unit and install guide
+### - [x] M5.14 systemd unit and install guide
 
 **Description:** SPEC-daemon §13.6.
 
 **Acceptance criteria:**
-- [ ] `deploy/fenrir.service` and a commented `deploy/fenrir.toml`. `serve` refuses to run as root
-- [ ] `deploy/README.md` covers install, first list, router DNS setting, upgrade, backup and removal,
+- [x] `deploy/fenrir.service` and a commented `deploy/fenrir.toml`. `serve` refuses to run as root
+- [x] `deploy/README.md` covers install, first list, router DNS setting, upgrade, backup and removal,
       on one page
 
 **Verification:**
-- [ ] `systemd-analyze verify` is clean in a Linux container
-- [ ] The Linux test run uses `--user`, since tests start `fenrir serve`
+- [x] `systemd-analyze verify` is clean in a Linux container
+- [x] The Linux test run uses `--user`, since tests start `fenrir serve`
 
 **Dependencies:** M5.13
 

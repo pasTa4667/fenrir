@@ -1,0 +1,45 @@
+# systemd unit for Fenrir (SPEC-daemon §13.6). Installing it: deploy/README.md.
+[Unit]
+Description=Fenrir DNS sinkhole
+Documentation=https://github.com/pasTa4667/fenrir
+After=network.target
+
+[Service]
+ExecStart=/usr/local/bin/fenrir serve
+# Applies [upstream] and [blocking] from /etc/fenrir/fenrir.toml.
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=1
+
+# Not root: the one thing it needs is a port below 1024.
+User=fenrir
+Group=fenrir
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+
+# /var/lib/fenrir is the only place it can write to.
+StateDirectory=fenrir
+StateDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# Netlink lists the interface addresses, for "answer only local clients" (ADR-007).
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

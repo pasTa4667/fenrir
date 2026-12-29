@@ -24,6 +24,11 @@ const REQUEST_QUEUE: usize = 16;
 
 /// Own the data-directory lock/writer before starting the runtime; report final flush errors.
 pub fn serve(config: Config) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        !nix::unistd::geteuid().is_root(),
+        "fenrir serve doesn't run as root. Use the systemd unit (deploy/README.md) or another user; \
+         in a container, --user"
+    );
     let startup = open_managed(&config)?;
     let token = write_token(&config.storage.data_dir).context("writing cli.token")?;
     let runtime = Builder::new_current_thread()

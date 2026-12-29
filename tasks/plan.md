@@ -651,7 +651,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 
 **Phase Y: Service**
 - [x] M5.13 `check-config` and SIGHUP
-- [ ] M5.14 systemd unit and install guide
+- [x] M5.14 systemd unit and install guide
 - [ ] M5.15 VM run and M5 closeout
 
 ### 13.6 Dependency graph

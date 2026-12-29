@@ -561,6 +561,7 @@ dependencies = [
  "fenrir-testkit",
  "fenrir-upstream",
  "hickory-proto",
+ "nix",
  "rand",
  "serde",
  "serde_json",

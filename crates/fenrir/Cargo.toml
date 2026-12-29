@@ -22,6 +22,7 @@ fenrir-dns-wire.workspace = true
 fenrir-pipeline.workspace = true
 fenrir-policy.workspace = true
 fenrir-upstream.workspace = true
+nix.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true

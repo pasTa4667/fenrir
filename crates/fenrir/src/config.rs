@@ -748,6 +748,22 @@ mod tests {
     }
 
     #[test]
+    fn config_files_in_deploy_are_valid() {
+        let deploy = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy");
+        let mut checked = 0;
+        for file in std::fs::read_dir(deploy).unwrap() {
+            let path = file.unwrap().path();
+            // `…-managed.toml` is a seed file, not a config.
+            let name = path.to_string_lossy().into_owned();
+            if name.ends_with(".toml") && !name.ends_with("-managed.toml") {
+                Config::load(&path).unwrap();
+                checked += 1;
+            }
+        }
+        assert!(checked >= 5);
+    }
+
+    #[test]
     fn config_load_names_the_file() {
         let e = Config::load(Path::new("/nonexistent/fenrir.toml")).unwrap_err();
         assert!(format!("{e:#}").contains("/nonexistent/fenrir.toml"));
