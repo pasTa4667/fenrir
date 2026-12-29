@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use fenrir_api::{Edit, Error, Gravity, Outcome, Request, Status};
+use fenrir_api::{Blocking, Edit, Error, Gravity, Outcome, Request, Status};
 use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
 use fenrir_policy::PolicySnapshot;
 use fenrir_store::{Managed, WriterHandle};
@@ -27,6 +27,7 @@ const FIRST_RETRY: Duration = Duration::from_secs(60);
 
 /// Owns the live state.
 pub struct Manager {
+    started: Instant,
     config: Config,
     state: Managed,
     gravity: Arc<Blocklist>,
@@ -66,6 +67,7 @@ impl Manager {
         let policy = build(&config, &state, &gravity).await?;
         let resolver = Resolver::new(&config.upstream, &state.routes)?;
         Ok(Self {
+            started: now,
             config,
             state,
             gravity,
@@ -117,6 +119,12 @@ impl Manager {
 
     fn status(&self) -> Status {
         Status {
+            version: env!("CARGO_PKG_VERSION").into(),
+            uptime_secs: self.started.elapsed().as_secs(),
+            blocking: Blocking {
+                enabled: self.config.blocking.enabled,
+                for_secs: None,
+            },
             gravity: Gravity {
                 entries: self.gravity.len(),
                 running: !self.update.is_empty(),

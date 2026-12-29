@@ -8,9 +8,15 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+axum.workspace = true
 fenrir-store.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
+
+[dev-dependencies]
+# `test-util` to skip the connection lifetime; tests only.
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

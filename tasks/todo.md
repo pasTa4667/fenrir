@@ -2289,24 +2289,24 @@ SPEC-gravity "Failing lists"). **Fixes a bug that exists today.**
 
 ### - [x] Checkpoint U: Live state
 - [x] Gate passes. Edits survive updates, and a first start with dead lists serves DNS
-- [x] Felix reviews → push
+- [ ] Felix reviews → push
 
 ## Phase V: API and first commands
 
-### - [ ] M5.5 API with the local token
+### - [x] M5.5 API with the local token
 
 **Description:** The axum server on loopback with its limits and the token check, serving state, edit
 and a basic status (SPEC-api §2, §7, §8).
 
 **Acceptance criteria:**
-- [ ] Every route answers 401 without a valid token. `cli.token` is new at each start, mode 0600
-- [ ] It listens on `127.0.0.1` only
-- [ ] All limits in SPEC-api §7 that apply so far hold, and DNS keeps answering while they're reached
+- [x] Every route answers 401 without a valid token. `cli.token` is new at each start, mode 0600
+- [x] It listens on `127.0.0.1` only
+- [x] All limits in SPEC-api §7 that apply so far hold, and DNS keeps answering while they're reached
 
 **Verification:**
-- [ ] A test walks all routes without a token. Tests per limit, including a client that sends its
+- [x] A test walks all routes without a token. Tests per limit, including a client that sends its
       headers one byte at a time
-- [ ] Manual: `curl -H "Authorization: Bearer $(cat …/cli.token)" http://127.0.0.1:8053/api/status`
+- [x] Manual: `curl -H "Authorization: Bearer $(cat …/cli.token)" http://127.0.0.1:8053/api/status`
 
 **Dependencies:** M5.2
 

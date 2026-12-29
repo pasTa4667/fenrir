@@ -85,8 +85,24 @@ pub enum Request {
 /// The overview behind `fenrir status` (SPEC-api §4).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
+    /// Fenrir's version.
+    pub version: String,
+    /// Seconds since the start.
+    pub uptime_secs: u64,
+    /// Blocking on, off or paused.
+    pub blocking: Blocking,
     /// Blocklists and their last update.
     pub gravity: Gravity,
+}
+
+/// Whether blocking is on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocking {
+    /// On or off.
+    pub enabled: bool,
+    /// For how many seconds, until the config applies again; `None` = no limit.
+    pub for_secs: Option<u64>,
 }
 
 /// The active gravity and the last update.

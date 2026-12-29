@@ -29,6 +29,22 @@ pub struct Config {
     pub cache: CacheConfig,
     /// Production query-log and gravity lifecycle settings.
     pub maintenance: MaintenanceConfig,
+    /// `[api]`: the local HTTP API (SPEC-daemon §13.5).
+    pub api: ApiConfig,
+}
+
+/// `[api]`. The address is always 127.0.0.1 (ADR-009).
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct ApiConfig {
+    /// TCP port.
+    pub port: u16,
+}
+
+impl Default for ApiConfig {
+    fn default() -> Self {
+        Self { port: 8053 }
+    }
 }
 
 /// Production lifecycle intervals and bounded history retention.
@@ -438,6 +454,7 @@ impl Config {
             clients: s.rate_clients,
         })
         .map_err(anyhow::Error::msg)?;
+        ensure!(self.api.port != 0, "api.port must not be 0");
         ensure!(!s.listen.is_empty(), "server.listen must not be empty");
         ensure!(
             s.udp_in_flight >= 1,
@@ -497,6 +514,7 @@ mod tests {
         let c = Config::from_toml("").unwrap();
         assert_eq!(c, Config::default());
         assert_eq!(c.server.listen.len(), 2);
+        assert_eq!(c.api.port, 8053);
         assert_eq!(c.server.udp_in_flight, 512);
         assert_eq!(c.server.max_udp_payload, 1232);
         assert_eq!(c.server.tcp_connections, 64);
@@ -576,6 +594,8 @@ mod tests {
     fn config_invalid_values_rejected() {
         let cases = [
             ("[server]\nlisten = []", "server.listen"),
+            ("[api]\nport = 0", "api.port"),
+            ("[api]\nlisten = \"0.0.0.0\"", "unknown field `listen`"),
             ("[server]\nudp_in_flight = 0", "server.udp_in_flight"),
             ("[server]\nmax_udp_payload = 511", "server.max_udp_payload"),
             ("[server]\ntcp_connections = 0", "server.tcp_connections"),

@@ -9,7 +9,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -230,4 +231,89 @@ pub async fn finished(live: &Live, run: u64) {
         live.status().await.gravity.run >= run
     })
     .await;
+}
+
+/// The real binary, serving on free ports until dropped.
+pub struct Fenrir {
+    process: Child,
+    pub dir: PathBuf,
+    pub dns: SocketAddr,
+    pub api: SocketAddr,
+}
+
+impl Fenrir {
+    /// Writes a config into `dir` (`extra` appended) and waits until DNS answers.
+    pub async fn start(dir: PathBuf, upstream: SocketAddr, extra: &str) -> Self {
+        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let (dns, api) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
+        drop((udp, tcp));
+        let config = format!(
+            "[server]\nlisten=['{dns}']\nrate_count=0\n[api]\nport={}\n\
+             [storage]\ndata_dir='.'\n[upstream]\nservers=['{upstream}']\n{extra}\n",
+            api.port()
+        );
+        std::fs::write(dir.join("fenrir.toml"), config).unwrap();
+        let process = Self::command(&dir, &["serve"])
+            .stderr(std::fs::File::create(dir.join("log")).unwrap())
+            .spawn()
+            .unwrap();
+        let this = Self {
+            process,
+            dir,
+            dns,
+            api,
+        };
+        eventually("DNS answers", async || {
+            // Nothing listens yet: the kernel refuses the query.
+            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+            socket.connect(dns).await.unwrap();
+            let sent = socket.send(&QueryBuilder::new("pi.hole", 1).build()).await;
+            sent.is_ok() && socket.recv(&mut [0; 512]).await.is_ok()
+        })
+        .await;
+        this
+    }
+
+    fn command(dir: &Path, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_fenrir"));
+        command
+            .args(args)
+            .arg("--config")
+            .arg(dir.join("fenrir.toml"));
+        command
+    }
+
+    pub fn token(&self) -> String {
+        std::fs::read_to_string(self.dir.join("cli.token")).unwrap()
+    }
+
+    pub fn log(&self) -> String {
+        std::fs::read_to_string(self.dir.join("log")).unwrap()
+    }
+
+    pub fn signal(&self, name: &str) {
+        let pid = self.process.id().to_string();
+        let mut kill = Command::new("sh");
+        kill.args(["-c", "kill -$1 $2", "sh", name, &pid]);
+        assert!(kill.status().unwrap().success());
+    }
+
+    /// Stops it like systemd does and returns the data directory.
+    pub async fn stop(mut self) -> PathBuf {
+        self.signal("TERM");
+        eventually("it stops", async || {
+            self.process.try_wait().unwrap().is_some()
+        })
+        .await;
+        assert!(self.process.wait().unwrap().success(), "{}", self.log());
+        self.dir.clone()
+    }
+}
+
+impl Drop for Fenrir {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
 }

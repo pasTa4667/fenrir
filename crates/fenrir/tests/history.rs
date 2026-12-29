@@ -25,8 +25,13 @@ fn production_shutdown_flushes_history_and_restart_preserves_state() {
         .local_addr()
         .unwrap()
         .port();
+    let api = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
     let path = dir.join("fenrir.toml");
-    std::fs::write(&path,format!("[server]\nlisten=['127.0.0.1:{port}']\nrate_count=1\n[upstream]\nservers=['127.0.0.1:9']\n[storage]\ndata_dir='{}'\n[blocking]\ndeny=['history.test']\n[maintenance]\nflush_interval_secs=60\n",dir.display())).unwrap();
+    std::fs::write(&path,format!("[server]\nlisten=['127.0.0.1:{port}']\nrate_count=1\n[api]\nport={api}\n[upstream]\nservers=['127.0.0.1:9']\n[storage]\ndata_dir='{}'\n[blocking]\ndeny=['history.test']\n[maintenance]\nflush_interval_secs=60\n",dir.display())).unwrap();
     for run in 0..2 {
         let mut process = Process(
             Command::new(env!("CARGO_BIN_EXE_fenrir"))

@@ -3,6 +3,8 @@
 //! The API is a thin shell. Every request becomes one [`Request`] on one bounded channel, and the
 //! daemon's manager task, the only owner of the live state, answers it (SPEC-daemon §13.1).
 
+mod server;
 mod types;
 
-pub use types::{Edit, Error, Gravity, ListResult, Outcome, Reply, Request, Status};
+pub use server::serve;
+pub use types::{Blocking, Edit, Error, Gravity, ListResult, Outcome, Reply, Request, Status};
