@@ -3,9 +3,16 @@
 use crate::{Error, MAX_SOURCE_BYTES};
 use reqwest::{
     Client, Url,
+    dns::{Addrs, Name, Resolve, Resolving},
     header::{ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED},
 };
-use std::{io::Read, path::Path, time::Duration};
+use std::{
+    io::Read,
+    net::{IpAddr, SocketAddr},
+    path::Path,
+    time::Duration,
+};
+use tokio::sync::{mpsc, oneshot};
 
 /// Last-good UTF-8 source and its conditional-request validators.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,6 +81,30 @@ impl Cached {
     }
 }
 
+/// A list's host, and where to send its addresses; none = not found.
+pub type Lookup = (String, oneshot::Sender<Vec<IpAddr>>);
+
+/// Passes lookups to the daemon instead of the system's resolver, so list hosts don't leak past
+/// an encrypted upstream.
+struct Lookups(mpsc::Sender<Lookup>);
+
+impl Resolve for Lookups {
+    fn resolve(&self, name: Name) -> Resolving {
+        let lookups = self.0.clone();
+        Box::pin(async move {
+            let (reply, answer) = oneshot::channel();
+            lookups.send((name.as_str().to_owned(), reply)).await?;
+            let found = answer.await?;
+            if found.is_empty() {
+                return Err("the list's host wasn't found".into());
+            }
+            // Port 0: the URL's port.
+            let found = found.into_iter().map(|ip| SocketAddr::new(ip, 0));
+            Ok(Box::new(found) as Addrs)
+        })
+    }
+}
+
 /// Reusable HTTPS client; network requests happen only in `fetch`.
 #[derive(Clone, Debug)]
 pub struct Downloader {
@@ -94,13 +125,16 @@ pub fn is_list_url(url: &str) -> bool {
 
 impl Downloader {
     /// Bound bodies to `limit` (1..=64 MiB); use ADR-006's hybrid/classical AWS-LC provider.
-    pub fn new(limit: usize) -> Result<Self, Error> {
+    /// Whoever holds the other end of `lookups` finds the hosts. Reads the system's certificates, so
+    /// don't call it on the DNS runtime.
+    pub fn new(limit: usize, lookups: mpsc::Sender<Lookup>) -> Result<Self, Error> {
         if limit == 0 || limit > MAX_SOURCE_BYTES {
             return Err(Error::Limit);
         }
         fenrir_encrypted_upstream::tls_provider()?;
         let client = Client::builder()
             .no_proxy()
+            .dns_resolver(Lookups(lookups))
             .timeout(Duration::from_secs(30))
             .connect_timeout(Duration::from_secs(10))
             .redirect(reqwest::redirect::Policy::custom(|attempt| {

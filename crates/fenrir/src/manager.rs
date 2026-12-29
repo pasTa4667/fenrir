@@ -17,6 +17,7 @@ use fenrir_api::{
 };
 use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
 use fenrir_dns_wire::NameBuf;
+use fenrir_gravity::Lookup;
 use fenrir_policy::{BlockReason, Decision, ForwardReason, PolicySnapshot};
 use fenrir_query_log::{HeavyHitters, Log, Read};
 use fenrir_store::{Database, Managed, WriterHandle, search_history};
@@ -28,7 +29,7 @@ use tracing::{info, warn};
 
 use crate::daemon::Table;
 use crate::edit::{apply, domain};
-use crate::gravity::Update;
+use crate::gravity::{Update, look_up};
 use crate::{Config, Resolver, managed_policy, update_gravity};
 
 /// The first retry after an update with a failed list; it doubles up to the regular interval.
@@ -56,6 +57,8 @@ pub struct Manager {
     search: Option<JoinHandle<()>>,
     /// The running update, if any. Dropping the manager cancels it.
     update: JoinSet<anyhow::Result<Update>>,
+    /// Where updates send the hosts they need to find.
+    lookups: mpsc::Sender<Lookup>,
     /// The adlists the running update compiles.
     updating: AdlistSet,
     /// A list was added or enabled during the running update: do one more.
@@ -91,12 +94,15 @@ impl Manager {
         let gravity = Arc::new(gravity);
         let policy = build(config.clone(), &state, &gravity).await?;
         let resolver = Resolver::new(&config.upstream, &state.routes).await?;
+        let policy = Arc::new(ArcSwap::new(policy));
+        let (lookups, inbox) = mpsc::channel(1);
+        tokio::task::spawn_local(look_up(resolver.clone(), policy.clone(), inbox));
         Ok(Self {
             started: now,
             config,
             state,
             gravity,
-            policy: Arc::new(ArcSwap::new(policy)),
+            policy,
             resolver,
             writer,
             log,
@@ -104,6 +110,7 @@ impl Manager {
             switch: None,
             search: None,
             update: JoinSet::new(),
+            lookups,
             updating: AdlistSet::EMPTY,
             rerun: false,
             next_update,
@@ -364,7 +371,8 @@ impl Manager {
         let lists: Vec<_> = lists.cloned().collect();
         self.updating = lists.iter().map(|l| AdlistId(l.id)).collect();
         let dir = self.config.storage.data_dir.clone();
-        self.update.spawn_local(update_gravity(dir, lists));
+        let update = update_gravity(dir, lists, self.lookups.clone());
+        self.update.spawn_local(update);
     }
 
     /// Publishes the new gravity with the state as it is now, not as it was at the start.

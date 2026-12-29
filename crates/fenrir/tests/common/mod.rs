@@ -22,11 +22,12 @@ use fenrir::{
 };
 use fenrir_api::{Edit, Error, Reply, Request, Status};
 use fenrir_pipeline::NoopSink;
+use fenrir_policy::PolicySnapshot;
 use fenrir_query_log::{Limits, Log, Read};
 use fenrir_store::Managed;
 use fenrir_testkit::{FakeUpstream, QueryBuilder};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, UdpSocket};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -55,11 +56,32 @@ pub async fn bind(config: &Config) -> anyhow::Result<Daemon<NoopSink>> {
     });
     let state = state.await??;
     let dir = config.storage.data_dir.clone();
-    let update = update_gravity(dir, state.adlists.clone()).await?;
+    // These lists are files, so nobody answers lookups.
+    let update = update_gravity(dir, state.adlists.clone(), mpsc::channel(1).0).await?;
     let gravity = update.gravity.unwrap();
     let policy = ArcSwap::from_pointee(managed_policy(&config, &state, gravity)?);
     let resolver = Resolver::new(&config.upstream, &state.routes).await?;
-    Daemon::bind(&config, Arc::new(policy), NoopSink, resolver)
+    bind_daemon(&config, &Arc::new(policy), &resolver)
+}
+
+/// With port 0, the UDP port that the system picks may be taken for TCP: then try another.
+fn bind_daemon(
+    config: &Config,
+    policy: &Arc<ArcSwap<PolicySnapshot>>,
+    resolver: &Resolver,
+) -> anyhow::Result<Daemon<NoopSink>> {
+    let bind = || Daemon::bind(config, policy.clone(), NoopSink, resolver.clone());
+    (0..10).fold(bind(), |daemon, _| daemon.or_else(|_| bind()))
+}
+
+/// A port for a daemon in another process. It's below the range that systems give to clients, and
+/// no two calls return the same. Trying it out here with a listener would be a mistake: on macOS a
+/// process started at the same moment by another test can inherit that listener, which then takes
+/// connections and never answers.
+pub fn free_port() -> u16 {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let n = std::process::id().wrapping_mul(97) + NEXT.fetch_add(1, Ordering::Relaxed);
+    20_000 + u16::try_from(n % 12_000).unwrap()
 }
 
 /// Asks `server` for `name` A over UDP: the first address in the answer, or the RCODE's name.
@@ -186,7 +208,7 @@ impl Live {
         });
         let manager = Manager::new(config.clone(), startup.state.clone(), writer, log).await;
         let manager = manager.unwrap();
-        let daemon = Daemon::bind(&config, manager.policy(), NoopSink, manager.resolver()).unwrap();
+        let daemon = bind_daemon(&config, &manager.policy(), &manager.resolver()).unwrap();
         let dns = daemon.udp_addrs()[0];
         let (requests, inbox) = mpsc::channel(16);
         let tasks = [
@@ -275,12 +297,10 @@ pub struct Fenrir {
 }
 
 impl Fenrir {
-    /// Writes a config into `dir` (`extra` appended) and waits until DNS answers.
+    /// Writes a config into `dir` (`extra` appended) and waits until DNS and the API answer.
     pub async fn start(dir: PathBuf, upstream: SocketAddr, extra: &str) -> Self {
-        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (dns, api) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
-        drop((udp, tcp));
+        let dns: SocketAddr = ([127, 0, 0, 1], free_port()).into();
+        let api: SocketAddr = ([127, 0, 0, 1], free_port()).into();
         // Also on ::1, as a second client, where the machine has it.
         let v6 = match has_v6() {
             true => format!(",'[::1]:{}'", dns.port()),
@@ -302,12 +322,9 @@ impl Fenrir {
             dns,
             api,
         };
-        eventually("DNS answers", async || {
-            // Nothing listens yet: the kernel refuses the query.
-            let socket = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-            socket.connect(dns).await.unwrap();
-            let sent = socket.send(&QueryBuilder::new("pi.hole", 1).build()).await;
-            sent.is_ok() && socket.recv(&mut [0; 512]).await.is_ok()
+        // The API is bound last, after every DNS socket.
+        eventually("the daemon starts", async || {
+            TcpStream::connect(api).await.is_ok()
         })
         .await;
         this

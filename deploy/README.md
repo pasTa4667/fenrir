@@ -58,6 +58,35 @@ fenrir check-config
 sudo systemctl reload fenrir     # [upstream] and [blocking]; restart for the rest
 ```
 
+## Encrypt the upstream
+
+By default Fenrir asks Quad9 in plaintext, which the internet provider can read and change. To use DNS
+over HTTPS instead, set in `/etc/fenrir/fenrir.toml`:
+
+```toml
+[upstream]
+servers = [
+    "https://dns.quad9.net/dns-query#9.9.9.9",
+    "https://dns.quad9.net/dns-query#149.112.112.112",
+]
+```
+
+Reload, and check with `sudo fenrir status`: it shows the encrypted servers and, if they fail, why.
+Fenrir never falls back to plaintext. If the connection fails, names don't resolve.
+
+**Set the time server by IP address first.** A Pi has no clock that runs while it's off. If its time is far
+off, certificates look invalid, so names don't resolve, so the time server isn't found either. An address
+breaks that circle. Use your router's, if it's a time server (a FRITZ!Box can be), or Cloudflare's:
+
+```bash
+sudo mkdir -p /etc/systemd/timesyncd.conf.d
+printf '[Time]\nNTP=192.168.178.1 162.159.200.1\n' | sudo tee /etc/systemd/timesyncd.conf.d/fenrir.conf
+sudo systemctl restart systemd-timesyncd
+```
+
+"Check this machine's clock" in `fenrir status` means that the time is still wrong. Once it's right,
+Fenrir recovers by itself.
+
 ## Upgrade
 
 ```bash

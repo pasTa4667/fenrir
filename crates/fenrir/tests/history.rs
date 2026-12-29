@@ -1,4 +1,6 @@
 //! Real production subprocess, local-only queries, SIGTERM and SQLite reopen.
+mod common;
+
 use fenrir::{Config, open_managed};
 use fenrir_store::{Database, read_history};
 use fenrir_testkit::QueryBuilder;
@@ -20,16 +22,8 @@ fn production_shutdown_flushes_history_and_restart_preserves_state() {
         std::env::temp_dir().join(format!("fenrir-production-history-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let port = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let api = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let port = common::free_port();
+    let api = common::free_port();
     let path = dir.join("fenrir.toml");
     std::fs::write(&path,format!("[server]\nlisten=['127.0.0.1:{port}']\nrate_count=1\n[api]\nport={api}\n[upstream]\nservers=['127.0.0.1:9']\n[storage]\ndata_dir='{}'\n[blocking]\ndeny=['history.test']\n[maintenance]\nflush_interval_secs=60\n",dir.display())).unwrap();
     for run in 0..2 {

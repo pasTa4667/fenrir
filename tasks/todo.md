@@ -2713,20 +2713,20 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** S
 
-### - [ ] M7.8 Close plaintext leaks, survive a wrong clock
+### - [x] M7.8 Close plaintext leaks, survive a wrong clock
 
 **Description:** Traps 3 and 4 in plan §14.3.
 
 **Acceptance criteria:**
-- [ ] Adlist downloads look up hostnames through Fenrir's own resolver, not the system's. This also
+- [x] Adlist downloads look up hostnames through Fenrir's own resolver, not the system's. This also
       works on the first start, and a list's host can't be blocked by Fenrir's own rules
-- [ ] With the clock far in the past, Fenrir recovers once the time is fixed, without a restart.
+- [x] With the clock far in the past, Fenrir recovers once the time is fixed, without a restart.
       The way the time gets fixed without DNS is settled in M7.1 and written in the install guide
-- [ ] The log tells "certificate not valid yet, check the clock" apart from other TLS errors
+- [x] The log tells "certificate not valid yet, check the clock" apart from other TLS errors
 
 **Verification:**
-- [ ] E2E: a list host that only the fake encrypted upstream can resolve downloads correctly
-- [ ] Test with an injected clock: failure, then recovery
+- [x] E2E: a list host that only the fake encrypted upstream can resolve downloads correctly
+- [x] Test with an injected clock: failure, then recovery
 
 **Dependencies:** M7.7
 

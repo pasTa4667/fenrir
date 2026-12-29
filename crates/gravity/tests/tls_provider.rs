@@ -11,7 +11,7 @@ fn incompatible_preinstalled_provider_is_an_error_not_silent_downgrade() {
         .retain(|g| g.name() == NamedGroup::X25519);
     assert!(provider.install_default().is_ok());
     assert!(matches!(
-        Downloader::new(1024),
+        Downloader::new(1024, tokio::sync::mpsc::channel(1).0),
         Err(Error::Tls(TlsError::TlsProvider))
     ));
 }

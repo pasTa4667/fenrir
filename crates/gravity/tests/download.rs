@@ -1,6 +1,11 @@
 use fenrir_gravity::{Cached, Downloader};
 use std::io::{Read, Write};
 
+/// Every URL here has an IP address, so nobody answers lookups.
+fn downloader(limit: usize) -> Result<Downloader, fenrir_gravity::Error> {
+    Downloader::new(limit, tokio::sync::mpsc::channel(1).0)
+}
+
 fn read_request(socket: &mut std::net::TcpStream) -> std::io::Result<String> {
     let mut request = Vec::new();
     while !request.ends_with(b"\r\n\r\n") {
@@ -31,7 +36,7 @@ async fn conditional_requests_limits_and_bad_status() {
             socket.write_all(response.as_bytes()).unwrap();
         }
     });
-    let download = Downloader::new(32).unwrap();
+    let download = downloader(32).unwrap();
     let first = download.fetch(&url, None).await.unwrap();
     assert_eq!(first.body, "a.test\n");
     assert_eq!(download.fetch(&url, Some(&first)).await.unwrap(), first);
@@ -67,13 +72,13 @@ async fn truncated_chunked_utf8_and_uncached_304_are_bounded() {
             socket.write_all(response).unwrap();
         }
     });
-    let client = Downloader::new(32).unwrap();
+    let client = downloader(32).unwrap();
     assert!(matches!(
         client.fetch(&url, None).await,
         Err(Error::Http(_))
     ));
     assert!(matches!(
-        Downloader::new(5).unwrap().fetch(&url, None).await,
+        downloader(5).unwrap().fetch(&url, None).await,
         Err(Error::Limit)
     ));
     assert!(matches!(

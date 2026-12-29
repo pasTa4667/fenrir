@@ -1,10 +1,15 @@
 //! One gravity update: async HTTP, off-runtime files and builds. The manager serializes updates and
 //! publishes the policy (SPEC-daemon §13).
+use crate::Resolver;
 use anyhow::ensure;
+use arc_swap::ArcSwap;
 use fenrir_api::{ListResult, Outcome};
 use fenrir_blocklist::Blocklist;
-use fenrir_gravity::{Cached, Downloader, MAX_SOURCE_BYTES};
+use fenrir_dns_wire::{NameBuf, QueryKey, addresses};
+use fenrir_gravity::{Cached, Downloader, Lookup, MAX_SOURCE_BYTES};
+use fenrir_policy::PolicySnapshot;
 use fenrir_store::Adlist;
+use fenrir_upstream::{Resolve, RouteId};
 use std::{
     fs,
     hash::{Hash, Hasher},
@@ -12,6 +17,7 @@ use std::{
     path::PathBuf,
     sync::Arc,
 };
+use tokio::sync::mpsc;
 use tracing::warn;
 struct Staged(Vec<PathBuf>);
 impl Drop for Staged {
@@ -40,11 +46,16 @@ pub struct Update {
 /// Downloads `lists` and compiles them into `<dir>/gravity.bin`. A list that fails is replaced by
 /// its saved copy, or skipped (SPEC-gravity, "Failing lists"). The caller owns the directory lock
 /// and serializes calls. An error leaves the files as they were.
-pub async fn update_gravity(dir: PathBuf, lists: Vec<Adlist>) -> anyhow::Result<Update> {
+pub async fn update_gravity(
+    dir: PathBuf,
+    lists: Vec<Adlist>,
+    lookups: mpsc::Sender<Lookup>,
+) -> anyhow::Result<Update> {
     let cache_dir = dir.join("lists");
     let path = cache_dir.clone();
     tokio::task::spawn_blocking(move || fs::create_dir_all(path)).await??;
-    let downloader = Downloader::new(MAX_SOURCE_BYTES)?;
+    let downloader = move || Downloader::new(MAX_SOURCE_BYTES, lookups);
+    let downloader = tokio::task::spawn_blocking(downloader).await??;
     let mut results = Vec::new();
     let mut sources = Vec::new();
     let mut staged = Staged(Vec::new());
@@ -115,6 +126,36 @@ pub async fn update_gravity(dir: PathBuf, lists: Vec<Adlist>) -> anyhow::Result<
         gravity: Some(mapped),
         lists: results,
     })
+}
+
+/// Finds the hosts of adlists through Fenrir's own upstreams (SPEC-daemon §14), until every sender is
+/// gone. It doesn't ask the policy, so no rule can block a list's host.
+pub(crate) async fn look_up(
+    resolver: Resolver,
+    policy: Arc<ArcSwap<PolicySnapshot>>,
+    mut lookups: mpsc::Receiver<Lookup>,
+) {
+    while let Some((host, reply)) = lookups.recv().await {
+        let mut found = Vec::new();
+        if let Ok(qname) = NameBuf::from_text(&host) {
+            let route = RouteId(policy.load().route(&qname));
+            for qtype in [1, 28] {
+                let key = QueryKey {
+                    qname: qname.clone(),
+                    qtype,
+                    qclass: 1,
+                    dnssec_ok: false,
+                    checking_disabled: false,
+                };
+                let mut out = Vec::new();
+                if resolver.resolve(&key, route, &mut out).await.is_ok() {
+                    found.extend(addresses(&out).unwrap_or_default());
+                }
+            }
+        }
+        // A download that gave up doesn't wait any more.
+        let _ = reply.send(found);
+    }
 }
 
 /// The current version of `list`, checked: a page that isn't a list is an error here, so it can't

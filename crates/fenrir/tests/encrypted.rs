@@ -11,9 +11,11 @@ mod common;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use common::{BLOCKED, FORWARDED, Fenrir, Live, ask, deny, eventually, skip, temp_dir};
+use common::{
+    BLOCKED, FORWARDED, Fenrir, ListServer, Live, ask, deny, eventually, skip, subscribe, temp_dir,
+};
 use fenrir::Config;
-use fenrir_testkit::{Cert, FakeDoh, FakeUpstream, QueryBuilder};
+use fenrir_testkit::{Cert, DohScript, FakeDoh, FakeUpstream, QueryBuilder};
 use hickory_proto::op::Message;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
@@ -110,6 +112,38 @@ async fn failover_between_doh_servers_and_back() {
         assert_eq!(ask(live.dns, &format!("n{i}.test")).await, FORWARDED);
     }
     assert!(a.received().len() >= 18, "{}", a.received().len());
+    live.stop().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn adlist_hosts_are_found_through_the_encrypted_upstream() {
+    let (doh, lists) = (FakeDoh::start().await, ListServer::start().await);
+    lists.set("/ads", "ads.test\n");
+    // Only this server knows the host, and Fenrir's own rules block it.
+    let loopback = std::net::Ipv4Addr::LOCALHOST;
+    doh.script("lists.test", DohScript::Address(loopback));
+    let live = start("doh-lists", &[&doh]).await;
+    live.edit(deny("lists.test")).await.unwrap();
+    let url = format!("http://lists.test:{}/ads", lists.addr.port());
+    live.edit(subscribe(url)).await.unwrap();
+    eventually("the list applies", async || {
+        ask(live.dns, "ads.test").await == BLOCKED
+    })
+    .await;
+    assert_eq!(ask(live.dns, "lists.test").await, BLOCKED);
+
+    // On a route, the route's server is asked instead.
+    let router = FakeUpstream::start().await;
+    let route = fenrir_api::Edit::SetRoute {
+        suffix: "lan.test".into(),
+        servers: router.addr().to_string(),
+    };
+    live.edit(route).await.unwrap();
+    let url = "http://nas.lan.test:1/ads".to_owned();
+    live.edit(subscribe(url)).await.unwrap();
+    router.wait_for_queries(2).await;
+    let nas = |query: &Vec<u8>| query.windows(4).any(|w| w == b"\x03nas");
+    assert!(!doh.received().iter().any(nas));
     live.stop().await;
 }
 

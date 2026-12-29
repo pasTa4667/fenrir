@@ -19,7 +19,7 @@ fn peers(
     host: &'static str,
     trust: bool,
 ) -> Result<(ClientConnection, ServerConnection)> {
-    Downloader::new(1024)?;
+    Downloader::new(1024, tokio::sync::mpsc::channel(1).0)?;
     let provider = CryptoProvider::get_default()
         .ok_or("no TLS provider installed")?
         .clone();
