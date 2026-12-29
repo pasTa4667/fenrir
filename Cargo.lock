@@ -622,6 +622,7 @@ name = "fenrir-dns-wire"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "fenrir-testkit",
  "hickory-proto",
  "proptest",
  "thiserror",

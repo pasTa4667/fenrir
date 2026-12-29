@@ -6,6 +6,8 @@
 //! own; it may be cached for the SOA's negative TTL instead (RFC 2308 §5), which needs the
 //! SOA's MINIMUM field.
 
+use std::net::IpAddr;
+
 use crate::edns::Edns;
 use crate::header::{HEADER_LEN, Header, ParseError};
 use crate::name::skip_name;
@@ -66,6 +68,44 @@ pub fn walk_reply(reply: &[u8], ttl_offsets: &mut Vec<u16>) -> Result<ReplyInfo,
         min_ttl,
         soa_minimum,
     })
+}
+
+/// Lowers every TTL except OPT's by `seconds`, not below 0: an HTTP cache has kept this reply for
+/// that long already (RFC 8484 §5.1).
+pub fn age_ttls(reply: &mut [u8], seconds: u32) -> Result<(), ParseError> {
+    let mut offsets = Vec::new();
+    walk_reply(reply, &mut offsets)?;
+    for at in offsets {
+        let field = reply.get_mut(usize::from(at)..);
+        if let Some(field) = field.and_then(<[u8]>::first_chunk_mut::<4>) {
+            let ttl = ttl_value(u32::from_be_bytes(*field));
+            *field = ttl.saturating_sub(seconds).to_be_bytes();
+        }
+    }
+    Ok(())
+}
+
+/// The A and AAAA records of the answer section, whatever their owner: the resolver that sent
+/// this has already followed the CNAMEs. For Fenrir's own lookups.
+pub fn addresses(reply: &[u8]) -> Result<Vec<IpAddr>, ParseError> {
+    let header = Header::parse(reply)?;
+    let start = match header.qdcount {
+        0 => HEADER_LEN,
+        _ => Question::read(reply)?.end,
+    };
+    let mut found = Vec::new();
+    walk_with(reply, &header, start, &mut Sections::default(), |r| {
+        let rdata = reply.get(r.rdata_start..r.end).unwrap_or_default();
+        let v4 = <[u8; 4]>::try_from(rdata).map(IpAddr::from);
+        let v6 = <[u8; 16]>::try_from(rdata).map(IpAddr::from);
+        match (r.section, r.rtype) {
+            (Section::Answer, 1) => found.extend(v4),
+            (Section::Answer, 28) => found.extend(v6),
+            _ => {}
+        }
+        Ok(())
+    })?;
+    Ok(found)
 }
 
 /// A TTL as a cache must read it: values with the top bit set mean 0 (RFC 2181 §8).

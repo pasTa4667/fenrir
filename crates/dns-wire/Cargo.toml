@@ -12,6 +12,7 @@ thiserror.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+fenrir-testkit.workspace = true
 hickory-proto.workspace = true
 proptest.workspace = true
 

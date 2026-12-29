@@ -6,7 +6,7 @@
 //! only the ID is patched and the question's letter case restored for clients that randomize
 //! it (RFC 4343 §4.1). Nothing is ever inserted or removed, so compression pointers stay valid.
 
-use crate::edns::{Edns, write_opt};
+use crate::edns::{Edns, OPTION_PADDING, write_opt};
 use crate::header::{HEADER_LEN, Header, ParseError};
 use crate::key::QueryKey;
 use crate::query::{QueryView, Question};
@@ -140,6 +140,39 @@ pub fn set_opt_payload(packet: &mut [u8], size: u16) -> Result<bool, ParseError>
         }
         None => Err(ParseError::Truncated),
     }
+}
+
+/// Removes Padding options (RFC 7830) from a reply's OPT, keeping its other options. Only if the
+/// OPT is the last record, so no compression pointer can break; `Ok(false)` if nothing was
+/// removed. Validates the whole message first. On error, the packet is unchanged.
+pub fn strip_padding(packet: &mut Vec<u8>) -> Result<bool, ParseError> {
+    let Some((at, _)) = find_reply_opt(packet)? else {
+        return Ok(false);
+    };
+    // Root owner, TYPE, CLASS and TTL, then RDLENGTH and the options.
+    let (length_at, start) = (at + 9, at + 11);
+    let length = packet.get(length_at..).and_then(<[u8]>::first_chunk::<2>);
+    let length = usize::from(u16::from_be_bytes(*length.ok_or(ParseError::Truncated)?));
+    if start + length != packet.len() {
+        return Ok(false);
+    }
+    let options = packet.split_off(start);
+    let mut rest = options.as_slice();
+    // The walk has checked that every option is complete.
+    while let Some([c0, c1, l0, l1]) = rest.first_chunk::<4>() {
+        let end = 4 + usize::from(u16::from_be_bytes([*l0, *l1]));
+        let (option, next) = rest.split_at_checked(end).unwrap_or((rest, &[]));
+        if u16::from_be_bytes([*c0, *c1]) != OPTION_PADDING {
+            packet.extend_from_slice(option);
+        }
+        rest = next;
+    }
+    let kept = packet.len() - start;
+    if let Some(field) = packet.get_mut(length_at..start) {
+        // Not more than before, so it fits.
+        field.copy_from_slice(&u16::try_from(kept).unwrap_or(0).to_be_bytes());
+    }
+    Ok(kept != length)
 }
 
 /// Validates a whole reply (header, at most one question, every record envelope, OPT rules)

@@ -4,8 +4,8 @@
 #![no_main]
 
 use fenrir_dns_wire::{
-    QueryView, patch_id, response_matches, restore_question_case, set_opt_payload, strip_opt,
-    walk_reply,
+    QueryView, addresses, age_ttls, patch_id, response_matches, restore_question_case,
+    set_opt_payload, strip_opt, strip_padding, walk_reply,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -66,6 +66,25 @@ fuzz_target!(|packet: &[u8]| {
         assert_eq!(offsets.len() + usize::from(info.edns.is_some()), records);
         assert_eq!(info.min_ttl.is_some(), !offsets.is_empty());
     }
+
+    // Removing padding (what a DoH reply goes through) keeps a valid message valid, happens at
+    // most once, and fails without changing anything.
+    let mut unpadded = packet.to_vec();
+    match strip_padding(&mut unpadded) {
+        Ok(true) => {
+            assert!(unpadded.len() < packet.len());
+            assert_eq!(strip_padding(&mut unpadded), Ok(false));
+            assert!(strip_opt(&mut unpadded).is_ok());
+        }
+        Ok(false) | Err(_) => assert_eq!(unpadded, packet),
+    }
+    // Only the TTLs change. (A hostile name may point into a TTL, so its meaning can change too.)
+    let mut aged = packet.to_vec();
+    if age_ttls(&mut aged, 60).is_ok() {
+        assert_eq!(aged.len(), packet.len());
+        let _ = addresses(&aged);
+    }
+    let _ = addresses(packet);
 
     let mut id = packet.to_vec();
     if patch_id(&mut id, 0xabcd) {

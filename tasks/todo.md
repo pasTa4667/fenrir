@@ -2566,19 +2566,19 @@ numbers. **Creates an OrbStack VM on the Mac.**
 
 **Estimated scope:** M (docs only)
 
-### - [ ] M7.2 dns-wire: padding
+### - [x] M7.2 dns-wire: padding
 
 **Description:** Pad encrypted queries so their length doesn't hint at the name, and remove padding
 from replies (RFC 7830, RFC 8467).
 
 **Acceptance criteria:**
-- [ ] A query is padded so its total length is a multiple of 128 bytes, for every possible name length
-- [ ] Padding is removed from a reply while its other options stay. Malformed options are an error,
+- [x] A query is padded so its total length is a multiple of 128 bytes, for every possible name length
+- [x] Padding is removed from a reply while its other options stay. Malformed options are an error,
       never a panic
-- [ ] Plaintext queries are byte for byte what they are today
+- [x] Plaintext queries are byte for byte what they are today
 
 **Verification:**
-- [ ] Property test against hickory-proto. The reply fuzz target covers the removal
+- [x] Property test against hickory-proto. The reply fuzz target covers the removal
 
 **Dependencies:** M7.1
 

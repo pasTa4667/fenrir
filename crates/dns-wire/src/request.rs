@@ -4,7 +4,7 @@
 //! clients share one upstream query (coalescing, ADR-008) and keeps client-chosen flags and
 //! options out of what we send.
 
-use crate::edns::write_opt;
+use crate::edns::{OPTION_PADDING, write_opt};
 use crate::key::QueryKey;
 
 /// Header byte 2 of a query: QR=0, opcode QUERY, RD=1 (RFC 1035 §4.1.1).
@@ -33,6 +33,24 @@ pub fn write_query(key: &QueryKey, out: &mut Vec<u8>) {
     out.extend_from_slice(&key.qtype.to_be_bytes());
     out.extend_from_slice(&key.qclass.to_be_bytes());
     write_opt(out, key.dnssec_ok, 0);
+}
+
+/// Queries are padded to a multiple of this (RFC 8467 §4.1).
+const PADDING_BLOCK: usize = 128;
+
+/// [`write_query`] plus an EDNS Padding option (RFC 7830), so that the message's length on an
+/// encrypted connection says little about the name.
+pub fn write_padded_query(key: &QueryKey, out: &mut Vec<u8>) {
+    write_query(key, out);
+    // Code and length of the option take 4 bytes.
+    let padding = (PADDING_BLOCK - (out.len() + 4) % PADDING_BLOCK) % PADDING_BLOCK;
+    let length = u16::try_from(padding).unwrap_or(0);
+    // The OPT comes last and has no options yet, so the last two bytes are its RDLENGTH.
+    out.truncate(out.len() - 2);
+    out.extend_from_slice(&(length + 4).to_be_bytes());
+    out.extend_from_slice(&OPTION_PADDING.to_be_bytes());
+    out.extend_from_slice(&length.to_be_bytes());
+    out.resize(out.len() + padding, 0);
 }
 
 #[cfg(test)]

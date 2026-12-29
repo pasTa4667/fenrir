@@ -8,6 +8,8 @@
 /// The UDP payload size Fenrir advertises (DNS Flag Day 2020): large enough for most
 /// answers, small enough to avoid IP fragmentation. SPEC-dns-wire §5.
 pub(crate) const OUR_PAYLOAD_SIZE: u16 = 1232;
+/// The Padding option (RFC 7830 §3).
+pub(crate) const OPTION_PADDING: u16 = 12;
 /// DO is the top bit of the flags (RFC 3225 §3).
 const DO_BIT: u8 = 0x80;
 
