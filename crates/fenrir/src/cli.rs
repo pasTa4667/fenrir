@@ -622,7 +622,12 @@ fn status(s: Status) -> String {
             text += &format!(", {ms} ms");
         }
         if let Some(error) = upstream.error {
-            text += &format!(", failing: {error}");
+            let state = if upstream.healthy {
+                "last error"
+            } else {
+                "failing"
+            };
+            text += &format!(", {state}: {error}");
         }
         rows.push([label.into(), text]);
     }

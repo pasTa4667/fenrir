@@ -7,10 +7,10 @@
 > real-adlist/per-client/restart demos, both 10-minute fuzz runs and static ARM64-musl
 > runtime checks pass. See `bench/results/2026-12-18-M4.md`. Physical-Pi tests deferred.
 > M4 is pushed (`c94b950`) and hosted CI is green on it.
-> **M5 (§13) is approved, with the condition to keep it small.** Its docs (M5.1) are
-> done. **M7 (§14) is approved with Gate G7's recommendations: DoH only, no DoT** (decision-log
-> #107). Both are built in one autonomous run from 2026-12-29. M6 (DHCP) is skipped for
-> now; M8 and M9 are not planned yet.
+> **M5 (§13) and M7 (§14, DoH only) are done** in the autonomous run of 2026-12-29, except for the
+> wrong-clock boot, which needs a real Pi. Results: `bench/results/2026-12-29-M5.md` and `-M7.md`;
+> decisions: `decision-log.md` #107–#135. Nothing is pushed yet, and **G7-2 (encrypted by default?) is
+> open for Felix.** M6 (DHCP) is skipped for now; M8 and M9 are not planned yet.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.
@@ -751,8 +751,8 @@ checked. The ISP can no longer read or change them. Quad9 still sees them.
 - [x] M7.8 Close plaintext leaks, survive a wrong clock
 
 **Phase AB: Close M7**
-- [ ] M7.9 Packet capture and live checks on the VM
-- [ ] M7.10 M7 closeout
+- [x] M7.9 Packet capture and live checks on the VM
+- [x] M7.10 M7 closeout
 
 ### 14.5 Dependency graph
 

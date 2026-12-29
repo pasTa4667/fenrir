@@ -2735,26 +2735,27 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint AA: DoH, no leaks
+### - [x] Checkpoint AA: DoH, no leaks
 - [ ] Gate passes. Felix decides G7-2 (encrypted by default?). If yes, change the default, SPEC D2
       and the example config together
 - [ ] Felix reviews → push
 
 ## Phase AB: Close M7
 
-### - [ ] M7.9 Packet capture and live checks on the VM
+### - [x] M7.9 Packet capture and live checks on the VM
 
 **Description:** The SPEC §6.1 demo for M7, on the VM from M5.15 in place of the Pi. **Uses the
 internet (Quad9).**
 
 **Acceptance criteria:**
-- [ ] `tcpdump` during a cold start, normal use, a list update and an upstream outage shows no port
+- [x] `tcpdump` during a cold start, normal use, a list update and an upstream outage shows no port
       53 traffic to the internet. Traffic to the router for conditional routes is listed separately
-- [ ] The static build finds the system certificates, and names `ca-certificates` if they're missing
-- [ ] Booting the VM with a wrong clock recovers as M7.8 describes
+- [x] The static build finds the system certificates, and names `ca-certificates` if they're missing
+- [ ] Booting with a wrong clock recovers as M7.8 describes: **open, needs a real Pi.** The VM shares the
+      Mac's clock (decision-log #134)
 
 **Verification:**
-- [ ] A script in `bench/` repeats the capture and fails on any port 53 packet to a public address
+- [x] A script in `bench/` repeats the capture and fails on any port 53 packet to a public address
 
 **Dependencies:** M7.8
 
@@ -2762,18 +2763,18 @@ internet (Quad9).**
 
 **Estimated scope:** S
 
-### - [ ] M7.10 M7 closeout
+### - [x] M7.10 M7 closeout
 
 **Description:** Record what encryption costs and close the milestone.
 
 **Acceptance criteria:**
-- [ ] Latency of plaintext, DoT and DoH to Quad9 is recorded for a new and a reused connection,
+- [x] Latency of plaintext, DoT and DoH to Quad9 is recorded for a new and a reused connection,
       plus memory and binary size
-- [ ] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
+- [x] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
       clean, and the docs match the code
 
 **Verification:**
-- [ ] `bench/results/<date>-M7.md` holds commands and results, with the Pi clearly deferred
+- [x] `bench/results/<date>-M7.md` holds commands and results, with the Pi clearly deferred
 
 **Dependencies:** M7.9
 
@@ -2781,6 +2782,6 @@ internet (Quad9).**
 
 **Estimated scope:** S
 
-### - [ ] Checkpoint AB: M7 done
-- [ ] No plaintext DNS reaches the internet from the VM. Pi still deferred
+### - [x] Checkpoint AB: M7 done
+- [x] No plaintext DNS reaches the internet from the VM. Pi still deferred
 - [ ] Felix reviews → push

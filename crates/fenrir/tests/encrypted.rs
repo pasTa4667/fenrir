@@ -171,7 +171,7 @@ async fn the_real_binary_switches_to_doh_and_trusts_only_the_system() -> Result<
     assert_eq!((plain.received().len(), doh.received().len()), (asked, 0));
     let status = f.cli(&["status"]).await?;
     assert!(
-        status.contains(&format!("{server}, failing: TLS: ")),
+        status.contains(&format!("{server}, last error: TLS: ")),
         "{status}"
     );
     assert!(f.log().contains("no encrypted connection to the upstream"));

@@ -397,6 +397,8 @@ as soon as shutdown begins.
   tests, for a case the unit never uses. Containers use `--user`.
 - No readiness message to systemd: DNS starts without waiting for downloads, and no other unit
   depends on it.
+- systemd never gives up restarting it (`StartLimitIntervalSec=0`): a cause such as an address that
+  isn't there yet at boot may take longer than systemd's usual five attempts.
 
 ## 14. M7 amendment: encrypted upstreams
 
@@ -412,5 +414,6 @@ as soon as shutdown begins.
   the conditional route if one matches, else the default upstreams. It asks for A and AAAA. It skips the
   policy, so Fenrir's own rules can't block a list's host. Local records and `/etc/hosts` aren't used:
   for a list in the LAN, write its IP address or add a route.
+- **The default upstream is still Quad9 in plaintext** (D2). Whether to encrypt by default is open (G7-2).
 - **Status** shows each upstream as written in the config, its last error, and "not encrypted" for a
   plaintext default upstream.
