@@ -284,6 +284,18 @@ impl Fenrir {
         command
     }
 
+    /// Runs a CLI command: its output, or its error text.
+    pub async fn cli(&self, args: &[&str]) -> Result<String, String> {
+        let mut command = Self::command(&self.dir, args);
+        let output = tokio::task::spawn_blocking(move || command.output());
+        let output = output.await.unwrap().unwrap();
+        let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+        match output.status.success() {
+            true => Ok(text(output.stdout)),
+            false => Err(text(output.stderr)),
+        }
+    }
+
     pub fn token(&self) -> String {
         std::fs::read_to_string(self.dir.join("cli.token")).unwrap()
     }

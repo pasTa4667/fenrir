@@ -2315,19 +2315,19 @@ and a basic status (SPEC-api §2, §7, §8).
 
 **Estimated scope:** M, about 200 lines
 
-### - [ ] M5.6 CLI: `status`, `allow` and `deny`
+### - [x] M5.6 CLI: `status`, `allow` and `deny`
 
 **Description:** The client every command uses, with the first full slice.
 
 **Acceptance criteria:**
-- [ ] It finds the port and token by itself. "Not running" and "try sudo" are separate messages
-- [ ] `allow` and `deny` with `list`, `add`, `remove`, `--regex`, `--wildcard`, `--group`. A change
+- [x] It finds the port and token by itself. "Not running" and "try sudo" are separate messages
+- [x] `allow` and `deny` with `list`, `add`, `remove`, `--regex`, `--wildcard`, `--group`. A change
       applies to the next query and survives a restart
-- [ ] A bad name or regex is refused with the reason
+- [x] A bad name or regex is refused with the reason
 
 **Verification:**
-- [ ] E2E with the real binary: `deny add` → `dig` gives `0.0.0.0`; `remove` → resolves again
-- [ ] Manual: `fenrir deny add --regex '(^|\.)doubleclick\.net$'`
+- [x] E2E with the real binary: `deny add` → `dig` gives `0.0.0.0`; `remove` → resolves again
+- [x] Manual: `fenrir deny add --regex '(^|\.)doubleclick\.net$'`
 
 **Dependencies:** M5.5
 
@@ -2335,8 +2335,8 @@ and a basic status (SPEC-api §2, §7, §8).
 
 **Estimated scope:** M, about 200 lines
 
-### - [ ] Checkpoint V: First commands
-- [ ] Gate passes. Rules can be managed on a running daemon
+### - [x] Checkpoint V: First commands
+- [x] Gate passes. Rules can be managed on a running daemon
 - [ ] Felix tries it → push
 
 ## Phase W: Management

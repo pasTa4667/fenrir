@@ -637,7 +637,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 
 **Phase V: API and first commands**
 - [x] M5.5 API with the local token ⚠ (security)
-- [ ] M5.6 CLI: `status`, `allow` and `deny`
+- [x] M5.6 CLI: `status`, `allow` and `deny`
 
 **Phase W: Management**
 - [ ] M5.7 CLI: adlists and `gravity update`

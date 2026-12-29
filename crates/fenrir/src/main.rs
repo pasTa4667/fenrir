@@ -1,4 +1,6 @@
-//! `fenrir`: the daemon (`fenrir serve`) and, from M5, the CLI that talks to its HTTP API.
+//! `fenrir`: the daemon (`fenrir serve`) and the CLI that talks to its local HTTP API.
+
+mod cli;
 
 use std::path::PathBuf;
 
@@ -11,49 +13,51 @@ use tracing_subscriber::EnvFilter;
 #[derive(Parser)]
 #[command(version, about = "Pi-hole-style DNS sinkhole")]
 struct Cli {
+    /// Path to the TOML config file
+    #[arg(long, global = true, default_value = "/etc/fenrir/fenrir.toml")]
+    config: PathBuf,
+    /// Print the daemon's answer as JSON
+    #[arg(long, global = true)]
+    json: bool,
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Manage compiled adlists offline (daemon must be stopped).
+    /// Run the DNS server
+    Serve,
+    /// Manage compiled adlists offline (daemon must be stopped)
     Gravity {
         #[command(subcommand)]
         command: GravityCommand,
     },
-    /// Run the DNS server.
-    Serve {
-        /// Path to the TOML config file.
-        #[arg(long)]
-        config: PathBuf,
-    },
+    #[command(flatten)]
+    Client(cli::Command),
 }
 
 #[derive(Subcommand)]
 enum GravityCommand {
-    /// Download/compile lists under an exclusive data-directory lock.
-    Update {
-        #[arg(long)]
-        config: PathBuf,
-    },
+    /// Download/compile lists under an exclusive data-directory lock
+    Update,
 }
 
 fn main() -> anyhow::Result<()> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let config = Config::load(&cli.config)?;
+    match cli.command {
+        Command::Serve => {
+            init_tracing(&config.log.level)?;
+            info!(config = %cli.config.display(), "fenrir {}", env!("CARGO_PKG_VERSION"));
+            fenrir::serve(config)
+        }
         Command::Gravity {
-            command: GravityCommand::Update { config: path },
+            command: GravityCommand::Update,
         } => {
-            let config = Config::load(&path)?;
             init_tracing(&config.log.level)?;
             fenrir::gravity_update(config)
         }
-        Command::Serve { config: path } => {
-            let config = Config::load(&path)?;
-            init_tracing(&config.log.level)?;
-            info!(config = %path.display(), "fenrir {}", env!("CARGO_PKG_VERSION"));
-            fenrir::serve(config)
-        }
+        Command::Client(command) => cli::run(command, &config, cli.json),
     }
 }
 
