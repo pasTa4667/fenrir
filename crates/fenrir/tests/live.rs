@@ -4,7 +4,9 @@ mod common;
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
-use common::{BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, subscribe, temp_dir};
+use common::{
+    BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, finished, subscribe, temp_dir,
+};
 use fenrir_api::{Edit, Request};
 use fenrir_testkit::FakeUpstream;
 use tokio::sync::oneshot;
@@ -108,6 +110,7 @@ async fn a_list_added_during_an_update_gets_one_more() {
     lists.set("/b", "b.test\n");
     lists.delay.set(Duration::from_millis(100));
     let live = Live::start(temp_dir("live-rerun")).await;
+    finished(&live, 1).await;
     live.edit(subscribe(lists.url("/a"))).await.unwrap();
     live.edit(subscribe(lists.url("/b"))).await.unwrap();
     eventually("both lists", async || {

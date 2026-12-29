@@ -223,3 +223,11 @@ pub fn subscribe(source: String) -> Edit {
 
 pub const FORWARDED: &str = "192.0.2.1";
 pub const BLOCKED: &str = "0.0.0.0";
+
+/// Waits until gravity update number `run` is done.
+pub async fn finished(live: &Live, run: u64) {
+    eventually("the update ends", async || {
+        live.status().await.gravity.run >= run
+    })
+    .await;
+}

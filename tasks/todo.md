@@ -2287,9 +2287,9 @@ SPEC-gravity "Failing lists"). **Fixes a bug that exists today.**
 
 **Estimated scope:** S, about 60 lines
 
-### - [ ] Checkpoint U: Live state
-- [ ] Gate passes. Edits survive updates, and a first start with dead lists serves DNS
-- [ ] Felix reviews → push
+### - [x] Checkpoint U: Live state
+- [x] Gate passes. Edits survive updates, and a first start with dead lists serves DNS
+- [x] Felix reviews → push
 
 ## Phase V: API and first commands
 

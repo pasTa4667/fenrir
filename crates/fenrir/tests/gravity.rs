@@ -4,20 +4,15 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use common::{BLOCKED, FORWARDED, ListServer, Live, ask, eventually, subscribe, temp_dir};
+use common::{
+    BLOCKED, FORWARDED, ListServer, Live, ask, eventually, finished, subscribe, temp_dir,
+};
 use fenrir_api::{Edit, Outcome};
 
 /// The last update's outcomes, in list order.
 async fn outcomes(live: &Live) -> Vec<Outcome> {
     let lists = live.status().await.gravity.lists;
     lists.iter().map(|l| l.outcome).collect()
-}
-
-async fn finished(live: &Live, run: u64) {
-    eventually("the update ends", async || {
-        live.status().await.gravity.run >= run
-    })
-    .await;
 }
 
 /// Jumps past a retry's wait, in tokio's clock only.
@@ -57,15 +52,19 @@ async fn queries_keep_getting_answers_during_updates() {
 async fn first_start_with_dead_lists_serves_dns_and_loads_them_later() {
     let lists = ListServer::start().await;
     let dir = temp_dir("gravity-first");
-    let live = Live::start_with(dir.clone(), "[blocking]\ndeny=['manual.test']").await;
-    live.edit(subscribe(lists.url("/ads"))).await.unwrap();
-    live.stop().await;
-    std::fs::remove_file(dir.join("gravity.bin")).unwrap_or_default();
+    let seed = dir.join("seed.toml");
+    let rows = format!(
+        "[[adlists]]\nid=0\nsource='{}'\nallow=false\ngroups=1\nenabled=true\n\
+         [[domains]]\nid=0\nkind=1\nname='manual.test'\ngroups=1\n",
+        lists.url("/ads")
+    );
+    std::fs::write(&seed, rows).unwrap();
 
     // The list's server accepts connections and never answers.
     lists.delay.set(Duration::from_secs(3600));
     let start = Instant::now();
-    let live = Live::start(dir).await;
+    let seed = format!("[storage]\nseed='{}'", seed.display());
+    let live = Live::start_with(dir, &seed).await;
     assert_eq!(ask(live.dns, "manual.test").await, BLOCKED);
     assert_eq!(ask(live.dns, "ads.test").await, FORWARDED);
     assert!(
@@ -73,7 +72,10 @@ async fn first_start_with_dead_lists_serves_dns_and_loads_them_later() {
         "{:?}",
         start.elapsed()
     );
-    assert!(live.status().await.gravity.running);
+    eventually("an update runs", async || {
+        live.status().await.gravity.running
+    })
+    .await;
 
     // It times out, is tried again a minute later, and loads by itself once it's there.
     lists.delay.set(Duration::ZERO);
