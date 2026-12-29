@@ -746,7 +746,7 @@ checked. The ISP can no longer read or change them. Quad9 still sees them.
 - ~~M7.5 Daemon: `tls://` upstreams~~ (merged into M7.7)
 
 **Phase AA: DoH and leaks**
-- [ ] M7.6 DoH transport
+- [x] M7.6 DoH transport
 - [ ] M7.7 Daemon: `https://` upstreams, protocol in stats
 - [ ] M7.8 Close plaintext leaks, survive a wrong clock
 

@@ -2671,20 +2671,20 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 ## Phase AA: DoH and leaks
 
-### - [ ] M7.6 DoH transport
+### - [x] M7.6 DoH transport
 
 **Description:** DNS over HTTP/2 (RFC 8484), using the `reqwest` client already in the project.
 
 **Acceptance criteria:**
-- [ ] `DohTransport` sends a POST with ID 0 (RFC 8484 §4.1) over one shared HTTP/2 connection. The
+- [x] `DohTransport` sends a POST with ID 0 (RFC 8484 §4.1) over one shared HTTP/2 connection. The
       server's IP comes from the config, so no DNS lookup is needed
-- [ ] Checks status, content type and size (64 KiB at most). No redirects, proxies or cookies
-- [ ] The `Age` header is subtracted from the TTLs, never going below zero
+- [x] Checks status, content type and size (64 KiB at most). No redirects, proxies or cookies
+- [x] The `Age` header is subtracted from the TTLs, never going below zero
 
 **Verification:**
-- [ ] Tests: concurrent queries on one connection, HTTP errors, wrong content type, oversized and
+- [x] Tests: concurrent queries on one connection, HTTP errors, wrong content type, oversized and
       cut-off bodies, redirect, `Age`, the certificate cases from M7.3
-- [ ] A fuzz target covers the DoH reply body (SPEC §9)
+- [x] A fuzz target covers the DoH reply body (SPEC §9): `dns_response_walk` runs the same functions
 
 **Dependencies:** M7.2, M7.3
 

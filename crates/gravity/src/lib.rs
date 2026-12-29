@@ -40,9 +40,9 @@ pub enum Error {
     /// Malformed on-disk validator envelope.
     #[error("invalid adlist cache")]
     Cache,
-    /// A process-wide TLS provider lacks the required hybrid/classical key exchanges.
-    #[error("TLS provider must support X25519MLKEM768, X25519 and P-256")]
-    TlsProvider,
+    /// The process-wide TLS provider isn't usable (ADR-006).
+    #[error(transparent)]
+    Tls(#[from] fenrir_encrypted_upstream::Error),
     /// Duplicate source ID or invalid candidate publication path.
     #[error("invalid gravity candidate")]
     Candidate,

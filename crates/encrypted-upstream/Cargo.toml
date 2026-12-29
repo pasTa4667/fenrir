@@ -1,0 +1,24 @@
+[package]
+name = "fenrir-encrypted-upstream"
+description = "DNS over HTTPS transport for Fenrir"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+fenrir-dns-wire.workspace = true
+fenrir-upstream.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+fenrir-testkit.workspace = true
+hickory-proto.workspace = true
+
+[lints]
+workspace = true

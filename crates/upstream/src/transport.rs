@@ -5,7 +5,7 @@ use std::io;
 use fenrir_dns_wire::QueryKey;
 use tokio::time::Instant;
 
-/// How bytes travel to one server: UDP and TCP now, DoT/DoH later (M7). One value per
+/// How bytes travel to one server: UDP, TCP or DoH. One value per
 /// server address; cheap to create.
 // Single-threaded by design (ADR-001): the futures must not need a `Send` bound, which is
 // exactly what this lint warns about.
@@ -32,7 +32,10 @@ pub enum UpstreamError {
     /// A socket error, e.g. `ConnectionRefused` from an ICMP port unreachable.
     #[error("socket error: {0}")]
     Io(io::ErrorKind),
-    /// The server sent something that can't be its answer (TCP only, M1.19).
+    /// The TLS handshake failed: why, for humans. No query was sent.
+    #[error("TLS: {0}")]
+    Tls(&'static str),
+    /// The server sent something that can't be its answer (TCP and DoH).
     #[error("malformed response")]
     Malformed,
 }

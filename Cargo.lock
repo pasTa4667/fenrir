@@ -629,10 +629,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "fenrir-encrypted-upstream"
+version = "0.1.0"
+dependencies = [
+ "fenrir-dns-wire",
+ "fenrir-testkit",
+ "fenrir-upstream",
+ "hickory-proto",
+ "reqwest",
+ "rustls",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "fenrir-gravity"
 version = "0.1.0"
 dependencies = [
  "fenrir-blocklist",
+ "fenrir-encrypted-upstream",
  "fenrir-store",
  "idna",
  "reqwest",
@@ -701,8 +717,11 @@ dependencies = [
 name = "fenrir-testkit"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "hickory-proto",
+ "rustls",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]

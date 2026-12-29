@@ -98,16 +98,7 @@ impl Downloader {
         if limit == 0 || limit > MAX_SOURCE_BYTES {
             return Err(Error::Limit);
         }
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        // A preinstalled incompatible provider must not silently remove PQ or classical KX.
-        let provider = rustls::crypto::CryptoProvider::get_default().ok_or(Error::TlsProvider)?;
-        let supports = |group| provider.kx_groups.iter().any(|g| g.name() == group);
-        if !supports(rustls::NamedGroup::X25519MLKEM768)
-            || !supports(rustls::NamedGroup::X25519)
-            || !supports(rustls::NamedGroup::secp256r1)
-        {
-            return Err(Error::TlsProvider);
-        }
+        fenrir_encrypted_upstream::tls_provider()?;
         let client = Client::builder()
             .no_proxy()
             .timeout(Duration::from_secs(30))

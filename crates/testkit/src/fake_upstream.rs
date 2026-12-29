@@ -308,7 +308,7 @@ fn spoofed(query: &Message) -> Message {
     answer_with(query, A::new(192, 0, 2, 66))
 }
 
-fn answer_with(query: &Message, a: A) -> Message {
+pub(crate) fn answer_with(query: &Message, a: A) -> Message {
     let mut m = response(query);
     if let Some(q) = query.queries.first() {
         m.add_answer(Record::from_rdata(q.name().clone(), 300, RData::A(a)));
@@ -327,6 +327,6 @@ fn big_answer(query: &Message) -> Message {
 }
 
 /// Lowercase dotted name without the trailing dot, the form scripts are keyed by.
-fn qname(name: &Name) -> String {
+pub(crate) fn qname(name: &Name) -> String {
     name.to_ascii().trim_end_matches('.').to_ascii_lowercase()
 }

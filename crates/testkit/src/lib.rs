@@ -2,6 +2,7 @@
 //!
 //! - [`QueryBuilder`] / [`query_bytes`]: client queries.
 //! - [`FakeUpstream`]: a scriptable upstream DNS server on loopback.
+//! - [`FakeDoh`]: the same over HTTPS.
 //! - [`CountingAllocator`]: counts heap allocations, for the zero-allocation tests.
 //!
 //! Packets are built with hickory-proto, an independent encoder, so a test never checks our
@@ -13,9 +14,11 @@
 )]
 
 mod alloc;
+mod fake_doh;
 mod fake_upstream;
 
 pub use alloc::{CountingAllocator, allocations, allocations_during};
+pub use fake_doh::{Cert, DohScript, FakeDoh};
 pub use fake_upstream::{FakeUpstream, Received, Script};
 
 use hickory_proto::op::{Edns, Message, MessageType, OpCode, Query};

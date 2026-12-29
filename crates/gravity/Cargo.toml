@@ -9,12 +9,15 @@ repository.workspace = true
 
 [dependencies]
 fenrir-blocklist.workspace = true
+fenrir-encrypted-upstream.workspace = true
 fenrir-store.workspace = true
 idna.workspace = true
 reqwest.workspace = true
-rustls.workspace = true
 tokio.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+rustls.workspace = true
 
 [lints]
 workspace = true

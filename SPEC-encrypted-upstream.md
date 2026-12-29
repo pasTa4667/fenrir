@@ -23,8 +23,9 @@ pub fn is_doh_url(url: &str) -> bool;
 
 pub struct DohTransport { .. }
 impl DohTransport {
+    /// `url` at address `ip`; `roots` replaces the system's authorities in tests (no config key).
     /// Reads the system's certificates: never call it on the DNS runtime.
-    pub fn new(server: &DohServer) -> Result<Self, Error>;
+    pub fn new(url: &str, ip: IpAddr, roots: &[Vec<u8>]) -> Result<Self, Error>;
 }
 impl Transport for DohTransport { .. }
 ```

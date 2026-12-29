@@ -26,6 +26,7 @@ fenrir-store = { path = "crates/store" }
 fenrir-gravity = { path = "crates/gravity" }
 fenrir-query-log = { path = "crates/query-log" }
 fenrir-api = { path = "crates/api" }
+fenrir-encrypted-upstream = { path = "crates/encrypted-upstream" }
 
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }
@@ -48,6 +49,8 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 # HTTP API (M5)
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 serde_json = "1.0"
+# Only for testkit's DoH server (M7)
+tokio-rustls = { version = "0.26", default-features = false }
 
 # Persistence (M4)
 rusqlite = { version = "0.43", features = ["bundled"] }
