@@ -2423,17 +2423,17 @@ printing.
 
 **Estimated scope:** M, about 120 lines
 
-### - [ ] M5.11 `fenrir log tail` and `log search`
+### - [x] M5.11 `fenrir log tail` and `log search`
 
 **Description:** Recent queries from memory, older ones from `queries.db` (SPEC-api §6).
 
 **Acceptance criteria:**
-- [ ] `tail` shows new queries within about a second and says how many it missed, if any
-- [ ] `search` filters by client, domain, blocked and time. It stops after 5 s and says so
+- [x] `tail` shows new queries within about a second and says how many it missed, if any
+- [x] `search` filters by client, domain, blocked and time. It stops after 5 s and says so
 
 **Verification:**
-- [ ] Tests: reading across ring wrap, missed events, each filter, the time limit
-- [ ] Search time over 3 million generated rows goes into the M5 report
+- [x] Tests: reading across ring wrap, missed events, each filter, the time limit
+- [x] Search time over 3 million generated rows goes into the M5 report
 
 **Dependencies:** M5.10
 

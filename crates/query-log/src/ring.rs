@@ -138,6 +138,8 @@ pub struct Log {
     pub(crate) intake: Sink,
     limits: Limits,
     ring: VecDeque<Event>,
+    /// Events ever put into the ring; the newest one's sequence number + 1.
+    added: u64,
     pending: Vec<Event>,
     names: Table<Arc<str>>,
     clients: Table<IpAddr>,
@@ -173,6 +175,7 @@ impl Log {
                 intake,
                 limits,
                 ring: VecDeque::with_capacity(limits.ring),
+                added: 0,
                 pending: Vec::with_capacity(limits.pending),
                 names: Table::new(limits.names, limits.name_bytes),
                 clients: Table::new(limits.clients, usize::MAX),
@@ -254,6 +257,7 @@ impl Log {
             item.event.domain = domain;
             item.event.client = client;
             self.ring.push_back(item.event);
+            self.added += 1;
             if self.pending.len() < self.limits.pending {
                 self.names.retain(domain);
                 self.clients.retain(client);
@@ -263,26 +267,43 @@ impl Log {
             }
         }
     }
+    /// Events from sequence number `after` on, or the newest without it: at most `limit`, oldest
+    /// first. Returns the number to continue from, how many were gone before they could be read,
+    /// and the events.
+    pub fn recent(&self, after: Option<u64>, limit: usize) -> (u64, u64, Vec<HistoryRow>) {
+        let oldest = self.added - self.ring.len() as u64;
+        // A number that doesn't exist yet is from before a restart: start over.
+        let after = after.filter(|after| *after <= self.added);
+        let start = after.map_or_else(
+            || self.added - self.ring.len().min(limit) as u64,
+            |after| after.max(oldest),
+        );
+        let missed = start - after.unwrap_or(start);
+        let skip = usize::try_from(start - oldest).unwrap_or(usize::MAX);
+        let events = self.ring.iter().skip(skip).take(limit);
+        let events: Vec<_> = events.filter_map(|e| self.row(e)).collect();
+        (start + events.len() as u64, missed, events)
+    }
+    /// The event with its interned name and client written out.
+    fn row(&self, e: &Event) -> Option<HistoryRow> {
+        Some(HistoryRow {
+            at_ms: e.at_ms,
+            client: self.clients.get(e.client)?.to_string(),
+            domain: self.names.get(e.domain)?.to_string(),
+            qtype: e.qtype,
+            status: e.status,
+            rcode: e.rcode,
+            upstream: e.upstream,
+            duration_us: e.duration_us,
+            protocol: e.protocol,
+        })
+    }
     /// Convert one pending batch to owned durable rows, releasing its intern references.
     pub fn take_pending(&mut self) -> Vec<HistoryRow> {
         let events = std::mem::replace(&mut self.pending, Vec::with_capacity(self.limits.pending));
         let mut rows = Vec::with_capacity(events.len());
         for e in events {
-            if let (Some(name), Some(client)) =
-                (self.names.get(e.domain), self.clients.get(e.client))
-            {
-                rows.push(HistoryRow {
-                    at_ms: e.at_ms,
-                    client: client.to_string(),
-                    domain: name.to_string(),
-                    qtype: e.qtype,
-                    status: e.status,
-                    rcode: e.rcode,
-                    upstream: e.upstream,
-                    duration_us: e.duration_us,
-                    protocol: e.protocol,
-                });
-            }
+            rows.extend(self.row(&e));
             self.release(e);
         }
         rows

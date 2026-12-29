@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -184,7 +184,7 @@ impl Live {
     }
 
     /// Sends a request to the manager and waits for the answer.
-    async fn call<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, Error> {
+    pub async fn call<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, Error> {
         let (reply, answer) = oneshot::channel();
         self.requests.send(request(reply)).await.unwrap();
         answer.await.unwrap()
@@ -312,6 +312,18 @@ impl Fenrir {
             true => Ok(text(output.stdout)),
             false => Err(text(output.stderr)),
         }
+    }
+
+    /// Starts a command that doesn't end by itself; see [`Self::output`].
+    pub fn spawn(&self, args: &[&str]) -> Child {
+        let mut command = Self::command(&self.dir, args);
+        command.stdout(Stdio::piped()).spawn().unwrap()
+    }
+
+    /// Ends such a command and returns what it printed.
+    pub fn output(mut child: Child) -> String {
+        child.kill().unwrap();
+        String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap()
     }
 
     pub fn token(&self) -> String {

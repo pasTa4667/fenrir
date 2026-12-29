@@ -5,21 +5,23 @@
 //! Everything slow (compiling a policy, SQLite, HTTP) runs elsewhere and is awaited here.
 
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
 use fenrir_api::{
-    Blocking, Edit, Error, Explanation, Gravity, Outcome, Question, Request, Status, Top,
+    Blocking, Edit, Error, Explanation, Gravity, HistoryPage, HistoryQuery, LogPage, Outcome,
+    Question, Request, Status, Top,
 };
 use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
 use fenrir_dns_wire::NameBuf;
 use fenrir_policy::{BlockReason, Decision, ForwardReason, PolicySnapshot};
 use fenrir_query_log::{HeavyHitters, Log, Read};
-use fenrir_store::{Managed, WriterHandle};
+use fenrir_store::{Database, Managed, WriterHandle, search_history};
 use tokio::sync::mpsc;
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 use tracing::warn;
 
@@ -29,6 +31,10 @@ use crate::{Config, Resolver, managed_policy, update_gravity};
 
 /// The first retry after an update with a failed list; it doubles up to the regular interval.
 const FIRST_RETRY: Duration = Duration::from_secs(60);
+/// Most events in one answer.
+const MAX_ROWS: usize = 1000;
+/// How long a history search may take.
+const SEARCH_TIME: Duration = Duration::from_secs(5);
 
 /// Owns the live state.
 pub struct Manager {
@@ -40,6 +46,8 @@ pub struct Manager {
     resolver: Resolver,
     writer: WriterHandle,
     log: mpsc::Sender<Read>,
+    /// The last history search, maybe still running.
+    search: Option<JoinHandle<()>>,
     /// The running update, if any. Dropping the manager cancels it.
     update: JoinSet<anyhow::Result<Update>>,
     /// The adlists the running update compiles.
@@ -86,6 +94,7 @@ impl Manager {
             resolver,
             writer,
             log,
+            search: None,
             update: JoinSet::new(),
             updating: AdlistSet::EMPTY,
             rerun: false,
@@ -133,6 +142,24 @@ impl Manager {
             Request::State(reply) => drop(reply.send(Ok(self.state.clone()))),
             Request::Edit(edit, reply) => drop(reply.send(self.edit(edit).await)),
             Request::Explain(question, reply) => drop(reply.send(self.explain(&question))),
+            Request::Log(query, reply) => self.read_log(move |log| {
+                let (next, missed, events) = log.recent(query.after, query.limit.min(MAX_ROWS));
+                drop(reply.send(Ok(LogPage {
+                    next,
+                    missed,
+                    events,
+                })));
+            }),
+            Request::History(query, reply) => {
+                // One at a time: the blocking pool's other thread is for edits and gravity.
+                if self.search.as_ref().is_some_and(|s| !s.is_finished()) {
+                    let busy = Error::new(503, "another search is running");
+                    return drop(reply.send(Err(busy)));
+                }
+                let dir = self.config.storage.data_dir.clone();
+                let search = move || drop(reply.send(search(&dir, &query)));
+                self.search = Some(tokio::task::spawn_blocking(search));
+            }
             Request::Gravity(reply) => {
                 if self.update.is_empty() {
                     self.start_update();
@@ -329,6 +356,21 @@ fn count(status: &mut Status, log: &Log) {
     status.top_blocked = top(&stats.blocked);
     status.top_clients = top(&stats.clients);
     status.log_dropped = log.dropped();
+}
+
+/// Searches `queries.db`, off the runtime.
+fn search(dir: &Path, query: &HistoryQuery) -> Result<HistoryPage, Error> {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let now = i64::try_from(now.unwrap_or_default().as_millis()).unwrap_or(i64::MAX);
+    let since = query.since.unwrap_or(now - 86_400_000);
+    let limit = query.limit.map_or(MAX_ROWS, |limit| limit.min(MAX_ROWS));
+    let deadline = std::time::Instant::now() + SEARCH_TIME;
+    let found = Database::reader(dir, true).and_then(|db| {
+        let until = query.until.unwrap_or(now);
+        search_history(&db, since, until, limit, deadline, |row| query.matches(row))
+    });
+    let (events, complete) = found.map_err(|e| Error::new(500, e.to_string()))?;
+    Ok(HistoryPage { complete, events })
 }
 
 fn interval(config: &Config) -> Duration {

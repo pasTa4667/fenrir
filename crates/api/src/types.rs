@@ -2,7 +2,7 @@
 
 use std::net::IpAddr;
 
-use fenrir_store::Managed;
+use fenrir_store::{HistoryRow, Managed, is_blocked};
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
@@ -86,6 +86,10 @@ pub enum Request {
     Gravity(Reply<u64>),
     /// What would happen to a query, and why.
     Explain(Question, Reply<Explanation>),
+    /// Recent queries from memory.
+    Log(LogQuery, Reply<LogPage>),
+    /// Older queries from the database.
+    History(HistoryQuery, Reply<HistoryPage>),
 }
 
 /// A query to explain (SPEC-api §5).
@@ -109,6 +113,65 @@ pub struct Explanation {
     pub reason: String,
     /// The rule or the adlists behind it.
     pub rules: Vec<String>,
+}
+
+/// Which recent queries to return (SPEC-api §6).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LogQuery {
+    /// Continue from this sequence number; without it, the newest events.
+    pub after: Option<u64>,
+    /// At most this many, and at most 1,000.
+    pub limit: usize,
+}
+
+/// Recent queries, oldest first.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct LogPage {
+    /// The `after` for the next request.
+    pub next: u64,
+    /// Events that were gone before they could be read.
+    pub missed: u64,
+    /// The queries.
+    pub events: Vec<HistoryRow>,
+}
+
+/// Which older queries to return. Times are Unix milliseconds.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryQuery {
+    /// Default: 24 hours ago.
+    pub since: Option<i64>,
+    /// Default: now.
+    pub until: Option<i64>,
+    /// Only this client's.
+    pub client: Option<IpAddr>,
+    /// Only names that contain this text.
+    pub domain: Option<String>,
+    /// Only blocked ones.
+    pub blocked: bool,
+    /// At most this many; default and maximum 1,000.
+    pub limit: Option<usize>,
+}
+
+impl HistoryQuery {
+    /// Whether `row` passes the filters; time and limit are the search's business.
+    pub fn matches(&self, row: &HistoryRow) -> bool {
+        let client = self.client.is_none_or(|ip| ip.to_string() == row.client);
+        let domain = self.domain.as_ref();
+        client
+            && domain.is_none_or(|text| row.domain.contains(&text.to_ascii_lowercase()))
+            && (!self.blocked || is_blocked(row.status))
+    }
+}
+
+/// Older queries, newest first.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct HistoryPage {
+    /// `false` if the search ran out of time.
+    pub complete: bool,
+    /// The queries.
+    pub events: Vec<HistoryRow>,
 }
 
 /// The overview behind `fenrir status` (SPEC-api §4).

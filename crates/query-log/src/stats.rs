@@ -47,10 +47,6 @@ impl<T: Eq + Clone> HeavyHitters<T> {
         entries
     }
 }
-/// Whether a status code means "blocked", also through a CNAME.
-pub fn is_blocked(status: u8) -> bool {
-    matches!(status, 2..=5 | 7)
-}
 /// Totals count consumed events, independent of recent-ring eviction and intern drops.
 #[derive(Default)]
 pub struct Stats {
@@ -78,7 +74,7 @@ impl Stats {
             *count = count.saturating_add(1);
         }
         self.domains.record(name.to_owned());
-        if is_blocked(status) {
+        if fenrir_store::is_blocked(status) {
             self.blocked.record(name.to_owned());
         }
         self.clients.record(client);

@@ -3,14 +3,16 @@
 use std::io::{ErrorKind, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use fenrir::Config;
 use fenrir::config::UpstreamAddr;
-use fenrir_api::{Edit, Explanation, ListResult, Outcome, STATUSES, Status};
-use fenrir_store::Managed;
+use fenrir_api::{
+    Edit, Explanation, HistoryPage, HistoryQuery, ListResult, LogPage, Outcome, STATUSES, Status,
+};
+use fenrir_store::{HistoryRow, Managed};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
@@ -53,6 +55,9 @@ pub enum Command {
         #[arg(long)]
         client: Option<IpAddr>,
     },
+    /// The query log
+    #[command(subcommand)]
+    Log(Logs),
 }
 
 #[derive(Subcommand)]
@@ -135,6 +140,42 @@ pub enum Routes {
 }
 
 #[derive(Subcommand)]
+pub enum Logs {
+    /// Show queries as they arrive
+    Tail {
+        #[command(flatten)]
+        filter: Filter,
+    },
+    /// Search older queries, newest first
+    Search {
+        #[command(flatten)]
+        filter: Filter,
+        /// From this long ago
+        #[arg(long, default_value = "24h", value_parser = duration)]
+        since: u64,
+        /// Up to this long ago
+        #[arg(long, default_value = "0s", value_parser = duration)]
+        until: u64,
+        /// At most 1000
+        #[arg(long, default_value_t = 100)]
+        limit: usize,
+    },
+}
+
+#[derive(Args)]
+pub struct Filter {
+    /// Only queries from this device
+    #[arg(long)]
+    client: Option<IpAddr>,
+    /// Only names that contain TEXT
+    #[arg(long, value_name = "TEXT")]
+    domain: Option<String>,
+    /// Only blocked queries
+    #[arg(long)]
+    blocked: bool,
+}
+
+#[derive(Subcommand)]
 pub enum Gravity {
     /// Download the adlists now, and wait for the result
     Update,
@@ -205,6 +246,13 @@ pub fn run(command: Command, config: &Config, json: bool) -> anyhow::Result<()> 
                 format!("{verdict}: {}{rules}\n{note}", e.reason)
             })
         }
+        Command::Log(Logs::Tail { filter }) => api.tail(filter),
+        Command::Log(Logs::Search {
+            filter,
+            since,
+            until,
+            limit,
+        }) => api.search(&filter, [since, until], limit),
     }
 }
 
@@ -400,6 +448,58 @@ impl Api {
         }
     }
 
+    /// Polls once a second, starting with the last ten matching queries.
+    fn tail(&self, filter: Filter) -> anyhow::Result<()> {
+        let filter = HistoryQuery {
+            client: filter.client,
+            domain: filter.domain,
+            blocked: filter.blocked,
+            ..HistoryQuery::default()
+        };
+        let mut after = String::new();
+        loop {
+            let page: LogPage = self.get(&format!("/api/log?limit=1000{after}"))?;
+            if page.missed > 0 {
+                eprintln!("({} queries missed)", page.missed);
+            }
+            let more = page.events.len() == 1000;
+            let mut events = page.events;
+            events.retain(|e| filter.matches(e));
+            if after.is_empty() {
+                events.drain(..events.len().saturating_sub(10));
+            }
+            if self.json {
+                for event in &events {
+                    print(&serde_json::to_string(event)?)?;
+                }
+            } else if !events.is_empty() {
+                print(&rows(&events))?;
+            }
+            after = format!("&after={}", page.next);
+            if !more {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+    }
+
+    fn search(&self, filter: &Filter, ages: [u64; 2], limit: usize) -> anyhow::Result<()> {
+        let now = now_ms();
+        let [since, until] = ages.map(|age| now.saturating_sub(age * 1000));
+        let mut path = format!("/api/history?since={since}&until={until}&limit={limit}");
+        path += &format!("&blocked={}", filter.blocked);
+        if let Some(client) = filter.client {
+            path += &format!("&client={client}");
+        }
+        if let Some(domain) = &filter.domain {
+            path += &format!("&domain={}", encode(domain));
+        }
+        eprintln!("The last minute may be missing here; see fenrir log tail.");
+        self.show(&path, |page: HistoryPage| {
+            let note = "\nStopped after 5 s, so there may be more. Try a later --until.";
+            rows(&page.events) + if page.complete { "" } else { note }
+        })
+    }
+
     /// Starts or joins an update and waits for it. Fails if a list couldn't be downloaded.
     fn update(&self) -> anyhow::Result<()> {
         let started: Value = serde_json::from_str(&self.call("POST", "/api/gravity", "")?)?;
@@ -544,6 +644,37 @@ fn type_number(text: &str) -> Result<u16, String> {
 fn type_name(number: u16) -> String {
     let known = TYPES.iter().find(|t| t.1 == number);
     known.map_or_else(|| number.to_string(), |t| t.0.into())
+}
+
+/// Queries, one per line.
+fn rows(events: &[HistoryRow]) -> String {
+    let now = now_ms();
+    table(events.iter().map(|e| {
+        let at = u64::try_from(e.at_ms).unwrap_or_default();
+        let status = STATUSES.get(usize::from(e.status)).unwrap_or(&"?");
+        [
+            format!("{} ago", age(now.saturating_sub(at) / 1000)),
+            e.client.clone(),
+            type_name(e.qtype),
+            e.domain.clone(),
+            (*status).into(),
+        ]
+    }))
+}
+
+fn now_ms() -> u64 {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    u64::try_from(now.unwrap_or_default().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// `90s`, `5m`, `24h` or `7d`, in seconds.
+fn duration(text: &str) -> Result<u64, String> {
+    let units = [('s', 1), ('m', 60), ('h', 3600), ('d', 86400)];
+    let parsed = units.iter().find_map(|(unit, seconds)| {
+        let number: u32 = text.strip_suffix(*unit)?.parse().ok()?;
+        Some(u64::from(number) * seconds)
+    });
+    parsed.ok_or_else(|| "expected a number with s, m, h or d, like 5m".into())
 }
 
 /// A duration in its largest whole unit.

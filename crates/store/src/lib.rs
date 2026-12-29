@@ -3,7 +3,7 @@
 
 mod entities;
 mod history;
-pub use history::{HistoryRow, read_history};
+pub use history::{HistoryRow, is_blocked, read_history, search_history};
 mod managed;
 mod schema;
 mod writer;

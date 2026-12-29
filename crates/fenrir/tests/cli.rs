@@ -6,6 +6,7 @@
 mod common;
 
 use std::os::unix::fs::PermissionsExt;
+use std::time::Duration;
 
 use common::{BLOCKED, FORWARDED, Fenrir, ListServer, ask, has_v6, temp_dir};
 use fenrir_testkit::{FakeUpstream, Script};
@@ -147,7 +148,7 @@ async fn two_updates_at_once_download_once() -> Result<(), String> {
     f.cli(&["adlist", "add", &lists.url("/ads")]).await?;
     f.cli(&["gravity", "update"]).await?;
     let before = lists.hits.get();
-    lists.delay.set(std::time::Duration::from_secs(1));
+    lists.delay.set(Duration::from_secs(1));
     let update = ["gravity", "update"];
     let (a, b) = tokio::join!(f.cli(&update), f.cli(&update));
     assert_eq!(a?, b?);
@@ -391,5 +392,53 @@ async fn status_counts_exactly_what_was_asked() -> Result<(), String> {
     ] {
         assert!(text.contains(part), "{text}");
     }
+    Ok(())
+}
+
+#[tokio::test(flavor = "local")]
+async fn log_tail_and_search_show_the_queries_sent() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let config = "[maintenance]\nflush_interval_secs=1\n[blocking]\ndeny=['ads.test']";
+    let f = Fenrir::start(temp_dir("cli-log"), upstream.addr(), config).await;
+    ask(f.dns, "before.test").await;
+    let tail = f.spawn(&["log", "tail", "--domain", ".TEST"]);
+    let json = f.spawn(&["log", "tail", "--json", "--blocked"]);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    for name in ["ads.test", "free.test", "nas.home"] {
+        ask(f.dns, name).await;
+    }
+    tokio::time::sleep(Duration::from_millis(1800)).await;
+    let tail = Fenrir::output(tail);
+    let names: Vec<&str> = tail
+        .lines()
+        .filter_map(|l| l.split_whitespace().nth(4))
+        .collect();
+    assert_eq!(names, ["before.test", "ads.test", "free.test"], "{tail}");
+    assert!(tail.contains("127.0.0.1  A  ads.test") && tail.contains("blocked (name)"));
+    let json = Fenrir::output(json);
+    assert!(
+        json.lines().count() == 1 && json.contains(r#""domain":"ads.test""#),
+        "{json}"
+    );
+
+    let search = async |args: &[&str]| -> Vec<String> {
+        let text = f.cli(&[&["log", "search"], args].concat()).await.unwrap();
+        let name = |line: &str| line.split_whitespace().nth(4).map(str::to_owned);
+        text.lines().filter_map(name).collect()
+    };
+    let tests = ["free.test", "ads.test", "before.test"];
+    assert_eq!(search(&["--domain", "test"]).await, tests);
+    assert_eq!(
+        search(&["--domain", "test", "--limit", "1"]).await,
+        ["free.test"]
+    );
+    assert_eq!(
+        search(&["--blocked", "--client", "127.0.0.1"]).await,
+        ["ads.test"]
+    );
+    assert!(search(&["--client", "192.0.2.1"]).await.is_empty());
+    assert!(search(&["--since", "2h", "--until", "1h"]).await.is_empty());
+    let error = f.cli(&["log", "search", "--since", "yesterday"]).await;
+    assert!(error.unwrap_err().contains("like 5m"));
     Ok(())
 }

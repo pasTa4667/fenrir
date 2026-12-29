@@ -7,7 +7,7 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use common::{
     BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, finished, subscribe, temp_dir,
 };
-use fenrir_api::{Edit, Request};
+use fenrir_api::{Edit, HistoryQuery, Request};
 use fenrir_testkit::FakeUpstream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -195,5 +195,17 @@ async fn routes_change_under_load_without_a_failed_query() {
         live.edit(route("nas:53".into())).await.unwrap_err().status,
         400
     );
+    live.stop().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn only_one_history_search_runs_at_a_time() {
+    let live = Live::start(temp_dir("live-search")).await;
+    let search = || live.call(|reply| Request::History(HistoryQuery::default(), reply));
+    // Both are in the queue before the first one can finish.
+    let (first, second) = tokio::join!(search(), search());
+    assert!(first.unwrap().complete);
+    assert_eq!(second.unwrap_err().status, 503);
+    assert!(search().await.is_ok());
     live.stop().await;
 }

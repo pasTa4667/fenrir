@@ -20,7 +20,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep};
 
-use crate::{Edit, Error, Explanation, Question, Reply, Request, Status};
+use crate::*;
 
 /// Open connections; further ones wait in the kernel's queue.
 const MAX_CONNECTIONS: usize = 16;
@@ -50,6 +50,8 @@ pub async fn serve(
         .route("/api/edit", post(edit))
         .route("/api/gravity", post(gravity))
         .route("/api/explain", get(explain))
+        .route("/api/log", get(log))
+        .route("/api/history", get(history))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         // Last, so it runs first, also for unknown paths.
         .layer(from_fn_with_state(api.clone(), authorize))
@@ -92,6 +94,21 @@ async fn explain(
 ) -> Result<Json<Explanation>, Error> {
     let explained = api.ask(|reply| Request::Explain(question, reply)).await;
     explained.map(Json)
+}
+
+async fn log(
+    State(api): State<Api>,
+    Query(query): Query<LogQuery>,
+) -> Result<Json<LogPage>, Error> {
+    api.ask(|reply| Request::Log(query, reply)).await.map(Json)
+}
+
+async fn history(
+    State(api): State<Api>,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<HistoryPage>, Error> {
+    let page = api.ask(|reply| Request::History(query, reply)).await;
+    page.map(Json)
 }
 
 async fn gravity(State(api): State<Api>) -> Result<(StatusCode, Json<Value>), Error> {
