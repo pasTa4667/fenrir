@@ -2362,18 +2362,18 @@ and a basic status (SPEC-api §2, §7, §8).
 
 **Estimated scope:** S, about 100 lines
 
-### - [ ] M5.8 CLI: groups, clients, records and routes
+### - [x] M5.8 CLI: groups, clients, records and routes
 
 **Description:** The remaining entities. The edits exist since M5.2, so this is arguments and
 printing.
 
 **Acceptance criteria:**
-- [ ] `group`, `client`, `record` and `route` as in SPEC-api §9, with group names instead of numbers
-- [ ] Removing a group in use names its users. Loops and conflicting records show the reason
+- [x] `group`, `client`, `record` and `route` as in SPEC-api §9, with group names instead of numbers
+- [x] Removing a group in use names its users. Loops and conflicting records show the reason
 
 **Verification:**
-- [ ] E2E: one domain blocked for `127.0.0.1` and allowed for `::1`; a record and a route, live
-- [ ] Manual: `fenrir record add nas.home A 192.168.1.10`, then `dig`
+- [x] E2E: one domain blocked for `127.0.0.1` and allowed for `::1`; a record and a route, live
+- [x] Manual: `fenrir record add nas.home A 192.168.1.10`, then `dig`
 
 **Dependencies:** M5.4, M5.6
 

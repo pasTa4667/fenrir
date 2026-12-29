@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use fenrir::Config;
+use fenrir::config::UpstreamAddr;
 use fenrir_api::{Edit, ListResult, Outcome, Status};
 use fenrir_store::Managed;
 use serde::de::DeserializeOwned;
@@ -28,6 +29,18 @@ pub enum Command {
     /// Subscribed blocklists and allowlists
     #[command(subcommand)]
     Adlist(Adlists),
+    /// Groups of clients with their own rules and lists
+    #[command(subcommand)]
+    Group(GroupCommand),
+    /// Which groups a device or network is in
+    #[command(subcommand)]
+    Client(Clients),
+    /// Your own DNS names
+    #[command(subcommand)]
+    Record(Records),
+    /// Domains that other DNS servers answer, such as the router
+    #[command(subcommand)]
+    Route(Routes),
     /// The compiled adlists
     #[command(subcommand)]
     Gravity(Gravity),
@@ -53,6 +66,62 @@ pub enum Adlists {
     },
     Remove {
         id: u16,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum GroupCommand {
+    List,
+    Add { name: String },
+    Rename { name: String, new: String },
+    Enable { name: String },
+    Disable { name: String },
+    Remove { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum Clients {
+    List,
+    /// Put an IP address or network into groups, replacing its old ones
+    Set {
+        network: String,
+        #[command(flatten)]
+        groups: Groups,
+    },
+    Remove {
+        network: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Records {
+    List,
+    /// Add an A, AAAA, CNAME or PTR record
+    Add {
+        name: String,
+        #[arg(value_name = "TYPE", value_parser = type_number)]
+        rrtype: u16,
+        value: String,
+        /// Seconds
+        #[arg(long, default_value_t = 300)]
+        ttl: u32,
+    },
+    Remove {
+        id: u32,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Routes {
+    List,
+    /// Send queries for SUFFIX to these servers (IP or IP:port)
+    Add {
+        suffix: String,
+        #[arg(required = true)]
+        servers: Vec<UpstreamAddr>,
+    },
+    Remove {
+        suffix: String,
     },
 }
 
@@ -108,6 +177,10 @@ pub fn run(command: Command, config: &Config, json: bool) -> anyhow::Result<()> 
         Command::Allow(rules) => api.rules(0, rules),
         Command::Deny(rules) => api.rules(1, rules),
         Command::Adlist(command) => api.adlists(command),
+        Command::Group(command) => api.group_command(command),
+        Command::Client(command) => api.clients(command),
+        Command::Record(command) => api.records(command),
+        Command::Route(command) => api.routes(command),
         Command::Gravity(Gravity::Update) => api.update(),
     }
 }
@@ -219,6 +292,91 @@ impl Api {
         self.edit(&edit)
     }
 
+    fn group_command(&self, command: GroupCommand) -> anyhow::Result<()> {
+        let change = |old: &str, new: Option<String>, enabled: Option<bool>| {
+            let state: Managed = self.get("/api/state")?;
+            let id = group_id(&state, old)?;
+            let was = state.groups.iter().any(|g| g.id == id && g.enabled);
+            self.edit(&Edit::SetGroup {
+                id: Some(id),
+                name: new.unwrap_or_else(|| old.into()),
+                enabled: enabled.unwrap_or(was),
+            })
+        };
+        match command {
+            GroupCommand::List => self.show("/api/state", |state: Managed| {
+                table(state.groups.into_iter().map(|g| {
+                    let enabled = if g.enabled { "on" } else { "off" };
+                    [g.name, enabled.into()]
+                }))
+            }),
+            GroupCommand::Add { name } => self.edit(&Edit::SetGroup {
+                id: None,
+                name,
+                enabled: true,
+            }),
+            GroupCommand::Rename { name, new } => change(&name, Some(new), None),
+            GroupCommand::Enable { name } => change(&name, None, Some(true)),
+            GroupCommand::Disable { name } => change(&name, None, Some(false)),
+            GroupCommand::Remove { name } => {
+                let id = group_id(&self.get("/api/state")?, &name)?;
+                self.edit(&Edit::RemoveGroup { id })
+            }
+        }
+    }
+
+    fn clients(&self, command: Clients) -> anyhow::Result<()> {
+        match command {
+            Clients::List => self.show("/api/state", |state: Managed| {
+                let clients = state.clients.iter();
+                table(clients.map(|c| [c.network.clone(), group_names(&state, c.groups)]))
+            }),
+            Clients::Set { network, groups } => {
+                let groups = self.groups(&groups)?;
+                self.edit(&Edit::SetClient { network, groups })
+            }
+            Clients::Remove { network } => self.edit(&Edit::RemoveClient { network }),
+        }
+    }
+
+    fn records(&self, command: Records) -> anyhow::Result<()> {
+        match command {
+            Records::List => self.show("/api/state", |state: Managed| {
+                table(state.records.into_iter().map(|r| {
+                    let ttl = format!("ttl {}", r.ttl);
+                    [r.id.to_string(), r.name, type_name(r.rrtype), r.value, ttl]
+                }))
+            }),
+            Records::Add {
+                name,
+                rrtype,
+                value,
+                ttl,
+            } => self.edit(&Edit::AddRecord {
+                name,
+                rrtype,
+                value,
+                ttl,
+            }),
+            Records::Remove { id } => self.edit(&Edit::RemoveRecord { id }),
+        }
+    }
+
+    fn routes(&self, command: Routes) -> anyhow::Result<()> {
+        match command {
+            Routes::List => self.show("/api/state", |state: Managed| {
+                let routes = state.routes.into_iter();
+                table(routes.map(|r| [r.suffix, r.servers.replace('\n', " ")]))
+            }),
+            Routes::Add { suffix, servers } => {
+                let servers: Vec<String> = servers.iter().map(|s| s.0.to_string()).collect();
+                let servers = servers.join("\n");
+                self.edit(&Edit::SetRoute { suffix, servers })
+            }
+            Routes::Remove { suffix } => self.edit(&Edit::RemoveRoute { suffix }),
+        }
+    }
+
     /// Starts or joins an update and waits for it. Fails if a list couldn't be downloaded.
     fn update(&self) -> anyhow::Result<()> {
         let started: Value = serde_json::from_str(&self.call("POST", "/api/gravity", "")?)?;
@@ -313,6 +471,33 @@ fn lists(gravity: &fenrir_api::Gravity) -> String {
         };
         [l.id.to_string(), outcome.into(), l.source.clone(), error]
     }))
+}
+
+/// Common record types; others are written as their number.
+const TYPES: [(&str, u16); 12] = [
+    ("A", 1),
+    ("NS", 2),
+    ("CNAME", 5),
+    ("SOA", 6),
+    ("PTR", 12),
+    ("MX", 15),
+    ("TXT", 16),
+    ("AAAA", 28),
+    ("SRV", 33),
+    ("SVCB", 64),
+    ("HTTPS", 65),
+    ("ANY", 255),
+];
+
+fn type_number(text: &str) -> Result<u16, String> {
+    let known = TYPES.iter().find(|t| t.0.eq_ignore_ascii_case(text));
+    let number = known.map(|t| t.1).or_else(|| text.parse().ok());
+    number.ok_or_else(|| "expected a type like A or AAAA, or its number".into())
+}
+
+fn type_name(number: u16) -> String {
+    let known = TYPES.iter().find(|t| t.1 == number);
+    known.map_or_else(|| number.to_string(), |t| t.0.into())
 }
 
 /// A duration in its largest whole unit.

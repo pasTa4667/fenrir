@@ -233,6 +233,10 @@ pub async fn finished(live: &Live, run: u64) {
     .await;
 }
 
+pub fn has_v6() -> bool {
+    std::net::UdpSocket::bind("[::1]:0").is_ok()
+}
+
 /// The real binary, serving on free ports until dropped.
 pub struct Fenrir {
     process: Child,
@@ -248,8 +252,13 @@ impl Fenrir {
         let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (dns, api) = (udp.local_addr().unwrap(), tcp.local_addr().unwrap());
         drop((udp, tcp));
+        // Also on ::1, as a second client, where the machine has it.
+        let v6 = match has_v6() {
+            true => format!(",'[::1]:{}'", dns.port()),
+            false => String::new(),
+        };
         let config = format!(
-            "[server]\nlisten=['{dns}']\nrate_count=0\n[api]\nport={}\n\
+            "[server]\nlisten=['{dns}'{v6}]\nrate_count=0\n[api]\nport={}\n\
              [storage]\ndata_dir='.'\n[upstream]\nservers=['{upstream}']\n{extra}\n",
             api.port()
         );

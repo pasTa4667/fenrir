@@ -7,7 +7,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 
-use common::{BLOCKED, FORWARDED, Fenrir, ListServer, ask, temp_dir};
+use common::{BLOCKED, FORWARDED, Fenrir, ListServer, ask, has_v6, temp_dir};
 use fenrir_testkit::FakeUpstream;
 
 #[tokio::test(flavor = "local")]
@@ -152,5 +152,100 @@ async fn two_updates_at_once_download_once() -> Result<(), String> {
     let (a, b) = tokio::join!(f.cli(&update), f.cli(&update));
     assert_eq!(a?, b?);
     assert_eq!(lists.hits.get(), before + 1);
+    Ok(())
+}
+
+#[tokio::test(flavor = "local")]
+async fn groups_give_clients_their_own_rules() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let f = Fenrir::start(temp_dir("cli-groups"), upstream.addr(), "").await;
+    f.cli(&["group", "add", "kids"]).await?;
+    f.cli(&["client", "set", "127.0.0.0/8", "--group", "kids"])
+        .await?;
+    f.cli(&["deny", "add", "games.test", "--group", "kids"])
+        .await?;
+    assert_eq!(ask(f.dns, "games.test").await, BLOCKED);
+    if has_v6() {
+        let other = (std::net::Ipv6Addr::LOCALHOST, f.dns.port()).into();
+        assert_eq!(ask(other, "games.test").await, FORWARDED);
+    }
+    f.cli(&["group", "disable", "kids"]).await?;
+    assert_eq!(ask(f.dns, "games.test").await, FORWARDED);
+    f.cli(&["group", "enable", "kids"]).await?;
+    f.cli(&["group", "rename", "kids", "children"]).await?;
+    assert_eq!(ask(f.dns, "games.test").await, BLOCKED);
+    assert_eq!(
+        f.cli(&["group", "list"]).await?,
+        "default   on\nchildren  on\n"
+    );
+    assert_eq!(f.cli(&["client", "list"]).await?, "127.0.0.0/8  children\n");
+
+    let error = f.cli(&["group", "remove", "children"]).await.unwrap_err();
+    assert!(
+        error.contains("client 127.0.0.0/8, rule games.test"),
+        "{error}"
+    );
+    let error = f.cli(&["group", "remove", "default"]).await.unwrap_err();
+    assert!(error.contains("can't be removed"), "{error}");
+    f.cli(&["client", "remove", "127.0.0.0/8"]).await?;
+    f.cli(&["deny", "remove", "games.test"]).await?;
+    f.cli(&["group", "remove", "children"]).await?;
+    assert_eq!(ask(f.dns, "games.test").await, FORWARDED);
+    Ok(())
+}
+
+#[tokio::test(flavor = "local")]
+async fn records_and_routes_answer_at_once_and_survive_a_restart() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let router = FakeUpstream::start().await;
+    let f = Fenrir::start(temp_dir("cli-records"), upstream.addr(), "").await;
+    f.cli(&["record", "add", "NAS.home", "a", "192.168.1.10"])
+        .await?;
+    f.cli(&[
+        "record",
+        "add",
+        "files.home",
+        "CNAME",
+        "nas.home",
+        "--ttl",
+        "60",
+    ])
+    .await?;
+    assert_eq!(ask(f.dns, "files.home").await, "192.168.1.10");
+    for (args, reason) in [
+        (
+            ["nas.home", "A", "192.168.1.11"],
+            "conflicting local record",
+        ),
+        (["nas.home", "AAAA", "192.168.1.11"], "family mismatch"),
+        (["x.home", "CNAME", "elsewhere.test"], "target is not local"),
+        (["x.home", "CNAME", "x.home"], "cyclic"),
+        (["x.home", "MX", "nas.home"], "unsupported local RR type"),
+    ] {
+        let error = f
+            .cli(&[&["record", "add"], &args[..]].concat())
+            .await
+            .unwrap_err();
+        assert!(error.contains(reason), "{args:?}: {error}");
+    }
+    let server = router.addr().to_string();
+    f.cli(&["route", "add", "fritz.box", &server]).await?;
+    assert_eq!(ask(f.dns, "tv.fritz.box").await, FORWARDED);
+    assert_eq!((router.received().len(), upstream.received().len()), (1, 0));
+
+    let f = Fenrir::start(f.stop().await, upstream.addr(), "").await;
+    let records = f.cli(&["record", "list"]).await?;
+    let expected = "0  nas.home    A      192.168.1.10  ttl 300\n\
+                    1  files.home  CNAME  nas.home      ttl 60\n";
+    assert_eq!(records, expected);
+    assert_eq!(
+        f.cli(&["route", "list"]).await?,
+        format!("fritz.box  {server}\n")
+    );
+    f.cli(&["route", "remove", "fritz.box"]).await?;
+    assert_eq!(ask(f.dns, "tv.fritz.box").await, FORWARDED);
+    assert_eq!((router.received().len(), upstream.received().len()), (1, 1));
+    f.cli(&["record", "remove", "1"]).await?;
+    assert_eq!(ask(f.dns, "files.home").await, FORWARDED);
     Ok(())
 }
