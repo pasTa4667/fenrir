@@ -7,4 +7,7 @@ mod server;
 mod types;
 
 pub use server::serve;
-pub use types::{Blocking, Edit, Error, Gravity, ListResult, Outcome, Reply, Request, Status};
+pub use types::{
+    Blocking, Edit, Error, Explanation, Gravity, ListResult, Outcome, Question, Reply, Request,
+    Status,
+};

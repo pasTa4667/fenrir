@@ -1,7 +1,7 @@
 //! The command line: each command is one or two requests to the running daemon (SPEC-api §9).
 
 use std::io::{ErrorKind, Read, Write};
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use fenrir::Config;
 use fenrir::config::UpstreamAddr;
-use fenrir_api::{Edit, ListResult, Outcome, Status};
+use fenrir_api::{Edit, Explanation, ListResult, Outcome, Status};
 use fenrir_store::Managed;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -44,6 +44,15 @@ pub enum Command {
     /// The compiled adlists
     #[command(subcommand)]
     Gravity(Gravity),
+    /// Explain why a name is blocked or not
+    Query {
+        name: String,
+        #[arg(long = "type", default_value = "A", value_parser = type_number)]
+        qtype: u16,
+        /// Ask as this device
+        #[arg(long)]
+        client: Option<IpAddr>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -182,6 +191,20 @@ pub fn run(command: Command, config: &Config, json: bool) -> anyhow::Result<()> 
         Command::Record(command) => api.records(command),
         Command::Route(command) => api.routes(command),
         Command::Gravity(Gravity::Update) => api.update(),
+        Command::Query {
+            name,
+            qtype,
+            client,
+        } => {
+            let client = client.map_or(String::new(), |ip| format!("&client={ip}"));
+            let path = format!("/api/explain?name={}&qtype={qtype}{client}", encode(&name));
+            api.show(&path, |e: Explanation| {
+                let verdict = if e.blocked { "blocked" } else { "not blocked" };
+                let rules: String = e.rules.iter().map(|r| format!("\n  {r}")).collect();
+                let note = "If it's an alias (CNAME), its target may still be blocked.";
+                format!("{verdict}: {}{rules}\n{note}", e.reason)
+            })
+        }
     }
 }
 
@@ -523,6 +546,11 @@ fn table<const N: usize>(rows: impl IntoIterator<Item = [String; N]>) -> String 
         cells.collect::<Vec<_>>().join("  ").trim_end().to_owned()
     };
     rows.iter().map(line).collect::<Vec<_>>().join("\n")
+}
+
+/// Percent-encodes any text for a query string.
+fn encode(text: &str) -> String {
+    text.bytes().map(|b| format!("%{b:02X}")).collect()
 }
 
 /// Prints one block of output. A closed pipe, as after `| head`, isn't an error.

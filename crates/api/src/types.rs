@@ -1,5 +1,7 @@
 //! Requests and responses, shared by the daemon and the CLI. The store's rows are the JSON types.
 
+use std::net::IpAddr;
+
 use fenrir_store::Managed;
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
@@ -82,6 +84,31 @@ pub enum Request {
     Edit(Edit, Reply<bool>),
     /// Start a gravity update, or join the one that's coming; answers its number ([`Gravity::run`]).
     Gravity(Reply<u64>),
+    /// What would happen to a query, and why.
+    Explain(Question, Reply<Explanation>),
+}
+
+/// A query to explain (SPEC-api §5).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Question {
+    /// Domain name.
+    pub name: String,
+    /// Record type number.
+    pub qtype: u16,
+    /// Who asks; `None` = a client that's in no group but the default one.
+    pub client: Option<IpAddr>,
+}
+
+/// The policy's decision on a [`Question`].
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Explanation {
+    /// Blocked, or resolved normally.
+    pub blocked: bool,
+    /// Which step decided (SPEC §1.2).
+    pub reason: String,
+    /// The rule or the adlists behind it.
+    pub rules: Vec<String>,
 }
 
 /// The overview behind `fenrir status` (SPEC-api §4).

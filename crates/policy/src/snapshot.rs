@@ -115,10 +115,7 @@ impl PolicySnapshot {
         {
             return Decision::Block(BlockReason::ExactDeny);
         }
-        let bits = match &self.groups {
-            Some(groups) => self.gravity.lookup(name) & groups.lists(client),
-            None => self.gravity.lookup(name),
-        };
+        let bits = self.adlists(client, qname);
         if bits.intersects(&self.allow_mask) {
             return Decision::Forward(ForwardReason::Antigravity);
         }
@@ -132,6 +129,13 @@ impl PolicySnapshot {
             return Decision::Block(BlockReason::RegexDeny(i));
         }
         Decision::Forward(ForwardReason::NotListed)
+    }
+
+    /// The adlists that contain `qname` and apply to `client`.
+    pub fn adlists(&self, client: IpAddr, qname: &NameBuf) -> AdlistSet {
+        let found = self.gravity.lookup(qname.as_str());
+        let groups = self.groups.as_ref();
+        groups.map_or(found, |groups| found & groups.lists(client))
     }
 
     /// The reply to a query blocked for `reason` (SPEC-policy §4): a special domain's fixed

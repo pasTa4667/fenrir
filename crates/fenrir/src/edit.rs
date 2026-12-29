@@ -203,7 +203,7 @@ fn group_users(state: &Managed, id: u8) -> Vec<String> {
         .collect()
 }
 
-fn domain(name: &str) -> Result<String, Error> {
+pub(crate) fn domain(name: &str) -> Result<String, Error> {
     fenrir_gravity::normalize(name).map_err(|_| invalid(format!("invalid domain name {name:?}")))
 }
 

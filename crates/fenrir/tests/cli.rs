@@ -249,3 +249,92 @@ async fn records_and_routes_answer_at_once_and_survive_a_restart() -> Result<(),
     assert_eq!(ask(f.dns, "files.home").await, FORWARDED);
     Ok(())
 }
+
+#[tokio::test(flavor = "local")]
+async fn query_explains_every_step_and_agrees_with_dns() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let lists = ListServer::start().await;
+    let names = "gravity.test\nboth.test\nexact-allow.test\n||wild.test^\n";
+    lists.set("/block", names);
+    lists.set("/allow", "both.test\ndenied.test\n");
+    let f = Fenrir::start(temp_dir("cli-query"), upstream.addr(), "").await;
+    let (block, allow) = (lists.url("/block"), lists.url("/allow"));
+    f.cli(&["adlist", "add", &block]).await?;
+    f.cli(&["adlist", "add", "--allow", &allow]).await?;
+    f.cli(&["gravity", "update"]).await?;
+    f.cli(&["allow", "add", "exact-allow.test"]).await?;
+    f.cli(&["allow", "add", "--regex", "^other"]).await?;
+    f.cli(&["allow", "add", "--regex", "^re-allow"]).await?;
+    f.cli(&["deny", "add", "denied.test"]).await?;
+    f.cli(&["deny", "add", "--regex", "^re-"]).await?;
+    let nxdomain = "Non-Existent Domain";
+    for (name, dns, verdict, rule) in [
+        (
+            "exact-allow.test",
+            FORWARDED,
+            "not blocked: allowed by name",
+            "exact-allow.test",
+        ),
+        (
+            "re-allow.test",
+            FORWARDED,
+            "not blocked: allowed by a regex",
+            "^re-allow",
+        ),
+        ("mask.icloud.com", nxdomain, "blocked: a special domain", ""),
+        (
+            "denied.test",
+            BLOCKED,
+            "blocked: denied by name",
+            "denied.test",
+        ),
+        (
+            "both.test",
+            FORWARDED,
+            "not blocked: on an allowlist",
+            &allow,
+        ),
+        ("gravity.test", BLOCKED, "blocked: on a blocklist", &block),
+        ("a.wild.test", BLOCKED, "blocked: on a blocklist", &block),
+        (
+            "re-deny.test",
+            BLOCKED,
+            "blocked: denied by a regex",
+            "^re-",
+        ),
+        (
+            "Other.Test.example",
+            FORWARDED,
+            "not blocked: allowed by a regex",
+            "^other",
+        ),
+        ("free.test", FORWARDED, "not blocked: on no list", ""),
+    ] {
+        let asked = upstream.received().len();
+        let text = f.cli(&["query", name]).await?;
+        assert_eq!(upstream.received().len(), asked, "query sends nothing");
+        let mut lines = text.lines();
+        assert_eq!(lines.next(), Some(verdict), "{name}");
+        if !rule.is_empty() {
+            assert_eq!(lines.next().map(str::trim), Some(rule), "{name}");
+        }
+        assert_eq!(ask(f.dns, name).await, dns, "{name}");
+    }
+    // For one client, and for everyone else.
+    f.cli(&["group", "add", "kids"]).await?;
+    f.cli(&["client", "set", "192.0.2.7", "--group", "kids"])
+        .await?;
+    f.cli(&["deny", "add", "games.test", "--group", "kids"])
+        .await?;
+    let as_kid = f
+        .cli(&["query", "games.test", "--client", "192.0.2.7"])
+        .await?;
+    assert!(as_kid.starts_with("blocked: denied by name"), "{as_kid}");
+    let as_other = f.cli(&["query", "games.test", "--type", "AAAA"]).await?;
+    assert!(
+        as_other.starts_with("not blocked: on no list"),
+        "{as_other}"
+    );
+    assert!(f.cli(&["query", "not a name"]).await.is_err());
+    Ok(())
+}

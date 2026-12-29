@@ -7,7 +7,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{DefaultBodyLimit, Request as HttpRequest, State};
+use axum::extract::{DefaultBodyLimit, Query, Request as HttpRequest, State};
 use axum::http::{StatusCode, header::AUTHORIZATION};
 use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
@@ -20,7 +20,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::time::{Sleep, sleep};
 
-use crate::{Edit, Error, Reply, Request, Status};
+use crate::{Edit, Error, Explanation, Question, Reply, Request, Status};
 
 /// Open connections; further ones wait in the kernel's queue.
 const MAX_CONNECTIONS: usize = 16;
@@ -49,6 +49,7 @@ pub async fn serve(
         .route("/api/state", get(state))
         .route("/api/edit", post(edit))
         .route("/api/gravity", post(gravity))
+        .route("/api/explain", get(explain))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         // Last, so it runs first, also for unknown paths.
         .layer(from_fn_with_state(api.clone(), authorize))
@@ -83,6 +84,14 @@ async fn state(State(api): State<Api>) -> Result<Json<Managed>, Error> {
 async fn edit(State(api): State<Api>, Json(edit): Json<Edit>) -> Result<Json<Value>, Error> {
     let changed = api.ask(|reply| Request::Edit(edit, reply)).await?;
     Ok(Json(json!({ "changed": changed })))
+}
+
+async fn explain(
+    State(api): State<Api>,
+    Query(question): Query<Question>,
+) -> Result<Json<Explanation>, Error> {
+    let explained = api.ask(|reply| Request::Explain(question, reply)).await;
+    explained.map(Json)
 }
 
 async fn gravity(State(api): State<Api>) -> Result<(StatusCode, Json<Value>), Error> {

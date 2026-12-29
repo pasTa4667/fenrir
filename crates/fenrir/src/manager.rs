@@ -4,21 +4,23 @@
 //! It handles one thing at a time, so an edit and a finished download can't overwrite each other.
 //! Everything slow (compiling a policy, SQLite, HTTP) runs elsewhere and is awaited here.
 
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use fenrir_api::{Blocking, Edit, Error, Gravity, Outcome, Request, Status};
+use fenrir_api::{Blocking, Edit, Error, Explanation, Gravity, Outcome, Question, Request, Status};
 use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
-use fenrir_policy::PolicySnapshot;
+use fenrir_dns_wire::NameBuf;
+use fenrir_policy::{BlockReason, Decision, ForwardReason, PolicySnapshot};
 use fenrir_store::{Managed, WriterHandle};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tracing::warn;
 
-use crate::edit::apply;
+use crate::edit::{apply, domain};
 use crate::gravity::Update;
 use crate::{Config, Resolver, managed_policy, update_gravity};
 
@@ -114,6 +116,7 @@ impl Manager {
             Request::Status(reply) => drop(reply.send(Ok(self.status()))),
             Request::State(reply) => drop(reply.send(Ok(self.state.clone()))),
             Request::Edit(edit, reply) => drop(reply.send(self.edit(edit).await)),
+            Request::Explain(question, reply) => drop(reply.send(self.explain(&question))),
             Request::Gravity(reply) => {
                 if self.update.is_empty() {
                     self.start_update();
@@ -139,6 +142,44 @@ impl Manager {
                 ..self.last.clone()
             },
         }
+    }
+
+    /// Asks the live policy, exactly like a query would (SPEC-api §5).
+    fn explain(&self, question: &Question) -> Result<Explanation, Error> {
+        let name = NameBuf::from_text(&domain(&question.name)?);
+        let name = name.map_err(|e| Error::new(400, e.to_string()))?;
+        let client = question.client.unwrap_or(Ipv4Addr::UNSPECIFIED.into());
+        let policy = self.policy.load();
+        // Rules are compiled in the state's order, so an index means the same in both.
+        let regex = |kind, index: u32| {
+            let mut rules = self.state.domains.iter().filter(|d| d.kind == kind);
+            let rule = rules.nth(usize::try_from(index).unwrap_or(usize::MAX));
+            rule.map(|d| d.name.clone()).into_iter().collect()
+        };
+        let lists = |allow| {
+            let found = policy.adlists(client, &name);
+            let lists = self.state.adlists.iter();
+            let lists = lists.filter(|l| l.allow == allow && found.contains(AdlistId(l.id)));
+            lists.map(|l| l.source.clone()).collect()
+        };
+        let exact = || vec![name.as_str().to_owned()];
+        let decision = policy.decide(client, &name, question.qtype);
+        let (reason, rules) = match decision {
+            Decision::Forward(ForwardReason::Disabled) => ("blocking is off", vec![]),
+            Decision::Forward(ForwardReason::ExactAllow) => ("allowed by name", exact()),
+            Decision::Forward(ForwardReason::RegexAllow(i)) => ("allowed by a regex", regex(2, i)),
+            Decision::Forward(ForwardReason::Antigravity) => ("on an allowlist", lists(true)),
+            Decision::Forward(ForwardReason::NotListed) => ("on no list", vec![]),
+            Decision::Block(BlockReason::Special(_)) => ("a special domain", vec![]),
+            Decision::Block(BlockReason::ExactDeny) => ("denied by name", exact()),
+            Decision::Block(BlockReason::Gravity) => ("on a blocklist", lists(false)),
+            Decision::Block(BlockReason::RegexDeny(i)) => ("denied by a regex", regex(3, i)),
+        };
+        Ok(Explanation {
+            blocked: matches!(decision, Decision::Block(_)),
+            reason: reason.into(),
+            rules,
+        })
     }
 
     /// Apply to a copy, validate, save, publish: a failure at any step changes nothing.

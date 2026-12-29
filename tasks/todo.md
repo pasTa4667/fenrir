@@ -2381,16 +2381,16 @@ printing.
 
 **Estimated scope:** S, about 120 lines
 
-### - [ ] M5.9 `fenrir query`: why is this blocked?
+### - [x] M5.9 `fenrir query`: why is this blocked?
 
 **Description:** SPEC-api §5.
 
 **Acceptance criteria:**
-- [ ] Shows the decision and the rule or adlists behind it, optionally for one client
-- [ ] Sends no DNS query and leaves no trace in stats or log
+- [x] Shows the decision and the rule or adlists behind it, optionally for one client
+- [x] Sends no DNS query and leaves no trace in stats or log
 
 **Verification:**
-- [ ] E2E: one case per step of SPEC §1.2's decision order, compared with the real DNS answer
+- [x] E2E: one case per step of SPEC §1.2's decision order, compared with the real DNS answer
 
 **Dependencies:** M5.7, M5.8
 
@@ -2399,8 +2399,8 @@ printing.
 
 **Estimated scope:** S, about 60 lines
 
-### - [ ] Checkpoint W: Management
-- [ ] Gate passes. Every managed entity can be changed while serving
+### - [x] Checkpoint W: Management
+- [x] Gate passes. Every managed entity can be changed while serving
 - [ ] Felix reviews → push
 
 ## Phase X: Visibility
