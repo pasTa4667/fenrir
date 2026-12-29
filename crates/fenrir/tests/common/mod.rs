@@ -65,7 +65,7 @@ pub async fn bind(config: &Config) -> anyhow::Result<Daemon<NoopSink>> {
 }
 
 /// With port 0, the UDP port that the system picks may be taken for TCP: then try another.
-fn bind_daemon(
+pub fn bind_daemon(
     config: &Config,
     policy: &Arc<ArcSwap<PolicySnapshot>>,
     resolver: &Resolver,
