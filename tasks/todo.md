@@ -2536,26 +2536,28 @@ numbers. **Creates an OrbStack VM on the Mac.**
 
 # M7 Encrypted upstream
 
-> **Planned, not approved.** Gate G7 (plan §14.2) comes first, after Checkpoint Y. Plan: §14. The
-> same rule applies as for M5: keep it small. If G7-6 picks DoH only, M7.4 and most of M7.5 go away.
+> **Approved with Gate G7's recommendations: DoH only** (decision-log #107). Plan: §14. Contract:
+> SPEC-encrypted-upstream, ADR-010. The DoT tasks M7.3 and M7.4 are dropped, and M7.5 merges into M7.7.
 > Tests use a local TLS server with a test-only certificate. Internet checks are opt-in.
+>
+> **Size limit:** about 350 lines of code without tests, hard stop at 450.
 
 ## Phase Z: DoT
 
-### - [ ] M7.1 `SPEC-encrypted-upstream.md`, ADR-010 and amendments
+### - [x] M7.1 `SPEC-encrypted-upstream.md`, ADR-010 and amendments
 
 **Description:** Write the contract for both transports before any code.
 
 **Acceptance criteria:**
-- [ ] The spec covers connection life cycle, timeouts, limits, certificate checks, padding, config
+- [x] The spec covers connection life cycle, timeouts, limits, certificate checks, padding, config
       syntax and errors, citing RFC 7858, 8484, 8310 and 8467
-- [ ] ADR-010 records Gate G7: no plaintext fallback, system certificates, upstream IP required
-- [ ] It decides where the TLS provider check now inside `gravity`'s downloader lives, so both users
+- [x] ADR-010 records Gate G7: no plaintext fallback, system certificates, upstream IP required
+- [x] It decides where the TLS provider check now inside `gravity`'s downloader lives, so both users
       share one copy. SPEC-upstream, SPEC-dns-wire and SPEC-daemon are amended
 
 **Verification:**
-- [ ] Each of the six traps in plan §14.3 has a rule in the spec and a planned test
-- [ ] Felix reviews the specs before M7.2
+- [x] Each of the six traps in plan §14.3 has a rule in the spec and a planned test
+- [ ] Felix reviews the specs before M7.2 (left for the final review)
 
 **Dependencies:** Gate G7, Checkpoint Y
 
@@ -2585,7 +2587,9 @@ from replies (RFC 7830, RFC 8467).
 
 **Estimated scope:** S
 
-### - [ ] M7.3 DoT: one verified exchange
+### Dropped: M7.3 DoT: one verified exchange
+
+> **Dropped with DoT (G7-6).** The TLS test server and the certificate tests moved to M7.6.
 
 **Description:** New crate `fenrir-encrypted-upstream`: connect, check the certificate, send one
 query, read one reply. Includes the TLS test server in `testkit`.
@@ -2608,7 +2612,9 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** M. Split if needed: test server first
 
-### - [ ] M7.4 DoT: connection reuse and pipelining
+### Dropped: M7.4 DoT: connection reuse and pipelining
+
+> **Dropped with DoT (G7-6).** HTTP/2 does this. Traps 1 and 2 are tested in M7.6.
 
 **Description:** Keep one connection per upstream and send many queries over it at once
 (RFC 7766 §6.2.1.1, RFC 7858 §3.4). Handles traps 1 and 2 in plan §14.3.
@@ -2633,7 +2639,9 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** M
 
-### - [ ] M7.5 Daemon: `tls://` upstreams
+### Dropped: M7.5 Daemon: `tls://` upstreams
+
+> **Merged into M7.7** for `https://` upstreams.
 
 **Description:** Configure DoT and use it for real queries.
 
@@ -2657,9 +2665,9 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Estimated scope:** M
 
-### - [ ] Checkpoint Z: DoT
-- [ ] Gate passes. `dig` is answered over DoT, and a bad certificate leaks nothing
-- [ ] Felix reviews → push
+### Dropped: Checkpoint Z: DoT
+
+> Its evidence is part of Checkpoint AA.
 
 ## Phase AA: DoH and leaks
 

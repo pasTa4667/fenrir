@@ -739,11 +739,11 @@ checked. The ISP can no longer read or change them. Quad9 still sees them.
 ### 14.4 Task list
 
 **Phase Z: DoT**
-- [ ] M7.1 `SPEC-encrypted-upstream.md`, ADR-010, amendments
+- [x] M7.1 `SPEC-encrypted-upstream.md`, ADR-010, amendments
 - [ ] M7.2 dns-wire: pad queries, remove padding from replies
-- [ ] M7.3 DoT: one verified exchange ⚠ (security)
-- [ ] M7.4 DoT: connection reuse and pipelining ⚠
-- [ ] M7.5 Daemon: `tls://` upstreams
+- ~~M7.3 DoT: one verified exchange ⚠ (security)~~ (dropped, G7-6)
+- ~~M7.4 DoT: connection reuse and pipelining ⚠~~ (dropped, G7-6)
+- ~~M7.5 Daemon: `tls://` upstreams~~ (merged into M7.7)
 
 **Phase AA: DoH and leaks**
 - [ ] M7.6 DoH transport

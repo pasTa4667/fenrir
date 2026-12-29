@@ -33,7 +33,7 @@ flowchart LR
     dev -- "DHCP :67 (M6)" --> fenrir
     cli -- "HTTP JSON :8053" --> fenrir
     fenrir -- "conditional forwarding<br/>*.fritz.box, 192.168.x PTR" --> router
-    fenrir -- "UDP/TCP :53 · DoT :853 · DoH :443" --> up
+    fenrir -- "UDP/TCP :53 · DoH :443" --> up
     fenrir -. "recursive mode (M8)" .-> roots
     fenrir -- "HTTPS (gravity update)" --> lists
     fenrir --- disk
@@ -61,6 +61,7 @@ flowchart BT
     querylog["query-log<br/><i>ring · counters · top-N</i>"] --> store
     gravity["gravity<br/><i>download · compile</i>"] --> blocklist
     gravity --> store
+    gravity -- "TLS provider" --> enc
 
     pipeline["pipeline<br/><i>hot path</i>"] --> wire
     pipeline --> policy
@@ -69,7 +70,7 @@ flowchart BT
     pipeline -- "Handler trait" --> server
     querylog -- "implements QueryEventSink" --> pipeline
 
-    enc["encrypted-upstream<br/><i>DoT · DoH</i>"] --> upstream
+    enc["encrypted-upstream<br/><i>DoH</i>"] --> upstream
     recursor["recursor<br/><i>impl Resolve</i>"] --> upstream
     recursor --> cache
     dnssec["dnssec<br/><i>Resolve decorator</i>"] --> upstream
@@ -373,7 +374,7 @@ pub struct Request<'a> {
     pub protocol: Protocol,      // Udp | Tcp (named to avoid clashing with upstream::Transport)
 }
 
-// upstream: how bytes travel (UDP, TCP, later DoT/DoH)…
+// upstream: how bytes travel (UDP, TCP, DoH)…
 pub trait Transport {
     // Sets a fresh random ID in `query`, accepts only a matching reply (SPEC-upstream §3).
     async fn exchange(&self, query: &mut [u8], key: &QueryKey, deadline: Instant,
@@ -466,6 +467,7 @@ stateDiagram-v2
 | 007 | [Client access](docs/adr/007-client-access-local-subnets.md): directly connected subnets + `extra_networks`, lazy refresh | **Accepted.** M1 |
 | 008 | [Shared `QueryKey`](docs/adr/008-shared-query-key.md) for the cache and in-flight merging | **Accepted.** M1 |
 | 009 | [API access](docs/adr/009-api-auth.md): loopback only, local token file, no password | **Accepted.** M5.1 |
+| 010 | [Encrypted upstream](docs/adr/010-encrypted-upstream.md): DoH only, never a plaintext fallback | **Accepted.** M7.1 |
 
 ---
 

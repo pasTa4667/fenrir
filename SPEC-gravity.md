@@ -81,3 +81,10 @@ total still fails the whole update. The daemon keeps the last results in memory 
 `update_gravity` returns the mapped file and the results; it no longer builds or publishes a policy.
 The manager does that from the current state (SPEC-daemon §13.3). The state was already validated,
 so a new gravity file can't make that build fail.
+
+## Lookups, M7
+
+`Downloader::new` takes the sending half of a `Lookup` channel: a host name and where to send its
+addresses. The daemon answers (SPEC-daemon §14). The system's resolver isn't used any more, so list
+downloads don't leak their host names past an encrypted upstream. The TLS provider check moved to
+`fenrir_encrypted_upstream::tls_provider`.

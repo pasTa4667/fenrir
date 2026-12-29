@@ -26,7 +26,7 @@ is denied here too. No live network access in default tests.
 ## 2. Interface
 
 ```rust
-/// How bytes travel to one server (UDP, TCP, later DoT/DoH). One value per server address;
+/// How bytes travel to one server (UDP, TCP, DoH in M7). One value per server address;
 /// cheap to create, so the recursor (M8) can make one per authoritative server.
 #[allow(async_fn_in_trait)] // ADR-001
 pub trait Transport {
@@ -179,10 +179,10 @@ Per upstream, on the runtime thread: smoothed RTT and RTT variance (RFC 6298 sty
 query in one write, read the 2-byte length and exactly that many bytes (≤ 65,535). Frame
 < 12 bytes, or a response that doesn't match → `Malformed` (on TCP a mismatch is a broken
 server, not a spoof, so we don't keep waiting). One query per connection in M1; reuse comes
-with DoT (M7). `Do53Transport { udp, tcp }` implements `Transport`: UDP first, and if the
+with DoH (M7). `Do53Transport { udp, tcp }` implements `Transport`: UDP first, and if the
 matching reply has TC=1, the same query over TCP to the same server with the remaining
 deadline. This refines todo M1.19 ("`Forwarder` retries over TCP"): the fallback lives in the
-transport, so `Forwarder` stays generic and DoT/DoH transports (which never truncate) need no
+transport, so `Forwarder` stays generic and the DoH transport (which never truncate) need no
 special case. The daemon's `enum UpstreamTransport` (ADR-005) starts with `Do53`.
 
 ## 8. Coalescing (M1.23, ADR-008)
@@ -277,3 +277,9 @@ Additions to §2, made while implementing (`decision-log.md`):
 
 `Forwarder::health()` returns each upstream's smoothed RTT and whether it's available now, for
 `fenrir status`. Written for M5.1, approved by Felix.
+
+## 13. M7 additions
+
+- `UpstreamError::Tls(&'static str)`: the handshake failed, with the reason for humans (G7-5).
+- `Forwarder::health()` also returns the last error of each upstream since its last answer, for
+  `fenrir status`.

@@ -311,6 +311,20 @@ pub fn walk_reply(reply: &[u8], ttl_offsets: &mut Vec<u16>) -> Result<ReplyInfo,
   variant. MINIMUM is a plain 32-bit value; the top-bit rule applies to it too.
 - `ttl_offsets` grows on the caller's allocation (insert path only).
 
+## 5d. Encrypted transports (M7.2)
+
+- `write_padded_query(key, out)` is `write_query` plus one EDNS Padding option (code 12, RFC 7830) of
+  zeros, so that the whole message is a multiple of 128 bytes (RFC 8467 §4.1). Encryption hides the
+  content but not the length, and the length would hint at the name. `write_query` itself doesn't change.
+- `strip_padding(reply)` removes Padding options from a reply's OPT and keeps the other options.
+  Plaintext clients shouldn't get it (RFC 7830 §6), and it would waste cache space. It only touches an
+  OPT that is the last record, as servers send it: removing bytes in front of other records could break
+  compression pointers. `Ok(false)` = nothing removed. On error, the packet is unchanged.
+- `age_ttls(reply, seconds)` lowers every TTL except OPT's, not below 0, for a reply that an HTTP cache
+  has kept for a while (RFC 8484 §5.1).
+- `addresses(reply)` lists the A and AAAA records of the answer section, for Fenrir's own lookups. It
+  doesn't check owner names: the reply comes from the resolver Fenrir asked, which follows CNAMEs.
+
 ## 6. Verification and review gate
 
 - Unit tests for **every** declared error variant and each false-return path; exact flag,

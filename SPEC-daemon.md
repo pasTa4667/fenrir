@@ -397,3 +397,20 @@ as soon as shutdown begins.
   tests, for a case the unit never uses. Containers use `--user`.
 - No readiness message to systemd: DNS starts without waiting for downloads, and no other unit
   depends on it.
+
+## 14. M7 amendment: encrypted upstreams
+
+> Written for M7.1. Transport: SPEC-encrypted-upstream. Decisions: ADR-010.
+
+- **Config:** an entry of `upstream.servers` is `"IP"`, `"IP:port"` (both plaintext) or
+  `"https://HOST/PATH#IP"` (DoH). A port goes into the URL. A missing IP, or a mix of plaintext and
+  encrypted servers, is refused at load, so `check-config` explains it.
+- **Conditional routes** accept plaintext servers only.
+- **Transports are created on the blocking pool,** because reading the system's certificates is file I/O.
+  `Resolver::table` is `async` for that; it still changes nothing until it's published.
+- **Lookups for adlists:** the downloader sends host names to a small task that asks the resolver table:
+  the conditional route if one matches, else the default upstreams. It asks for A and AAAA. It skips the
+  policy, so Fenrir's own rules can't block a list's host. Local records and `/etc/hosts` aren't used:
+  for a list in the LAN, write its IP address or add a route.
+- **Status** shows each upstream as written in the config, its last error, and "not encrypted" for a
+  plaintext default upstream.

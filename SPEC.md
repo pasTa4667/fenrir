@@ -42,7 +42,7 @@ involved, with RFC references.
 | Rate limiting | Stops one misbehaving device from flooding the server | dns-server | M4 |
 | HTTP API + CLI | Manage lists, view stats and logs, trigger updates | api, cli | M5 |
 | DHCP server | Hands out IP addresses instead of the router. Fenrir learns device hostnames and advertises itself as the DNS server | dhcp | M6 |
-| DNS-over-TLS / DNS-over-HTTPS upstream | Encrypts queries to the upstream, so the ISP can't read or tamper with them | encrypted-upstream | M7 |
+| DNS-over-HTTPS upstream | Encrypts queries to the upstream, so the ISP can't read or tamper with them | encrypted-upstream | M7 |
 | Recursive resolver | Resolves names by asking root → TLD → authoritative servers directly, so no single provider sees all your queries (replaces Pi-hole + unbound) | recursor | M8 |
 | DNSSEC validation | Checks answer signatures cryptographically. Forged answers become `SERVFAIL` | dnssec | M9 |
 
@@ -146,7 +146,7 @@ was written and are pinned by `Cargo.lock`.
 | axum | 0.8 | HTTP API server | api |
 | serde_json | 1.0 | API and CLI JSON | api, fenrir |
 | reqwest | 0.13 (`default-features = false`, `rustls-no-provider`, `http2`) | HTTP client: list downloads, DoH | gravity, encrypted-upstream |
-| rustls / tokio-rustls | 0.23 / 0.26 (AWS-LC provider; hybrid PQ + classical TLS) | TLS for DoT, DoH and downloads | encrypted-upstream, gravity |
+| rustls | 0.23 (AWS-LC provider; hybrid PQ + classical TLS) | TLS for DoH and downloads. `tokio-rustls` 0.26 only for `testkit`'s DoH server | encrypted-upstream, testkit |
 | ring | 0.17 | Crypto primitives for DNSSEC signature checks | dnssec |
 | serde + toml | 1.0 / 1.2 | Config file | fenrir |
 | clap | 4.6 (derive) | CLI parsing | fenrir |
@@ -166,6 +166,7 @@ was written and are pinned by `Cargo.lock`.
   `tls12` (ADR-006). tokio `sync` also serves the store's async acknowledgements.
 - M5 (approved at Gate G5): axum: no defaults, `http1`, `json`, `query`, `tokio`. serde_json:
   defaults. nix: also `user`
+- M7 (Gate G7): nothing new in the binary. `testkit` alone uses axum's `http2` and tokio-rustls
 
 **Dev tools:**
 - Crates: proptest 1.12, criterion 0.8, libfuzzer-sys 0.4 (in `fuzz/` only, required by cargo-fuzz).
@@ -295,13 +296,13 @@ Each interface is specified in the spec of the module that provides it.
 | `pipeline` ↻ | The hot path: policy → local → cache → `R: Resolve` (generic; the daemon passes one enum covering forwarder or recursor, optionally wrapped by the dnssec validator, see ADR-005). CNAME inspection. Emits one `QueryEvent` per query. Implements dns-server's `Handler` (M2.12) | dns-wire, dns-server, policy, cache, upstream | M2 |
 | `cache` | Byte-capped, TTL-aware response cache in wire format. Negative caching (RFC 2308). Eviction policy chosen by benchmark | dns-wire | M3 |
 | `store` | SQLite schema and migrations, typed access to managed entities and query history. Owns the single DB writer thread | — | M4 |
-| `gravity` | Downloads adlists (ETag / If-Modified-Since), parses hosts / plain / ABP-subset formats, normalizes and dedupes, compiles `gravity.bin`, triggers a hot swap | blocklist, store | M4 |
+| `gravity` | Downloads adlists (ETag / If-Modified-Since), parses hosts / plain / ABP-subset formats, normalizes and dedupes, compiles `gravity.bin`, triggers a hot swap | blocklist, store, encrypted-upstream (TLS provider) | M4 |
 | `query-log` | Non-blocking event intake implementing pipeline's sink, bounded interning/ring, counters/top-N, batched persistence | store, pipeline, dns-wire, dns-server, policy | M4 |
 | `api` | HTTP JSON API (axum), loopback only: routes, token check, limits, the `Edit` type shared with the CLI. The daemon answers its requests | store (types) | M5 |
 | `daemon` ↻ | Lives in `crates/fenrir`. Config, wiring, live state (manager task), signals (SIGHUP reload, graceful shutdown), systemd unit | all of the above | M1 |
 | `cli` | Lives in `crates/fenrir`. Subcommands that call the API (SPEC-api §9). Offline `check-config` | api (types) | M5 |
 | `dhcp` | DHCPv4 server (RFC 2131/2132): DISCOVER/OFFER/REQUEST/ACK, leases, static reservations, hostnames → local DNS | store | M6 |
-| `encrypted-upstream` | `Transport` implementations: DoT (RFC 7858, port 853) and DoH (RFC 8484, HTTP/2). Connection reuse | upstream | M7 |
+| `encrypted-upstream` | DoH `Transport` (RFC 8484, HTTP/2) with connection reuse; the TLS provider shared with gravity | upstream, dns-wire | M7 |
 | `recursor` | `Resolve` implementation doing iterative resolution from root hints: referrals, glue, bailiwick checks, CNAME chasing, QNAME minimization (RFC 9156), infrastructure cache | dns-wire, upstream (traits + UDP/TCP transport), cache | M8 |
 | `dnssec` | `Resolve` decorator for chain-of-trust validation (RFC 4033–4035): DNSKEY/DS/RRSIG, NSEC/NSEC3 denial, trust anchor, AD bit, bogus → SERVFAIL | dns-wire, upstream (traits), cache | M9 |
 
@@ -317,7 +318,7 @@ Every milestone ends with a demo command and a benchmark entry in `bench/results
 | **M4** | Pi-hole core | store → gravity ∥ query-log → policy (groups, clients, local records, conditional forwarding) → CNAME inspection, rate limit | Gravity built from real adlists. Per-client blocking works. Query history survives a restart |
 | **M5** | Operable | live state → api → cli → service (systemd, SIGHUP) | Runs as a service on the Pi, managed fully through the CLI |
 | **M6** | DHCP | dhcp | A device gets a lease, and its hostname resolves |
-| **M7** | Encrypted upstream | encrypted-upstream | `tcpdump` on the Pi shows upstream traffic only on 853/443 |
+| **M7** | Encrypted upstream | encrypted-upstream | `tcpdump` on the Pi shows upstream traffic only on 443 |
 | **M8** | Recursive | recursor | Resolves with no upstream configured |
 | **M9** | DNSSEC | dnssec | `dig +dnssec` sets AD for signed zones. `dnssec-failed.org` → SERVFAIL |
 
