@@ -1,6 +1,5 @@
 //! One gravity update: async HTTP, off-runtime files and builds. The manager serializes updates and
 //! publishes the policy (SPEC-daemon §13).
-use crate::Config;
 use anyhow::ensure;
 use fenrir_api::{ListResult, Outcome};
 use fenrir_blocklist::Blocklist;
@@ -148,18 +147,4 @@ fn read_file(source: &str) -> anyhow::Result<Cached> {
         etag: None,
         modified: None,
     })
-}
-
-/// Offline update: acquires the same exclusive directory lock as serve.
-pub fn gravity_update(config: Config) -> anyhow::Result<()> {
-    let startup = crate::open_managed(&config)?;
-    let lists = startup.state.adlists.into_iter().filter(|l| l.enabled);
-    let update = update_gravity(config.storage.data_dir, lists.collect());
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .max_blocking_threads(2)
-        .build()?;
-    let result = runtime.block_on(update);
-    startup.writer.shutdown()?;
-    result.map(|_| ())
 }

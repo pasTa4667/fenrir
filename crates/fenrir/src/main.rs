@@ -27,19 +27,8 @@ struct Cli {
 enum Command {
     /// Run the DNS server
     Serve,
-    /// Manage compiled adlists offline (daemon must be stopped)
-    Gravity {
-        #[command(subcommand)]
-        command: GravityCommand,
-    },
     #[command(flatten)]
     Client(cli::Command),
-}
-
-#[derive(Subcommand)]
-enum GravityCommand {
-    /// Download/compile lists under an exclusive data-directory lock
-    Update,
 }
 
 fn main() -> anyhow::Result<()> {
@@ -50,12 +39,6 @@ fn main() -> anyhow::Result<()> {
             init_tracing(&config.log.level)?;
             info!(config = %cli.config.display(), "fenrir {}", env!("CARGO_PKG_VERSION"));
             fenrir::serve(config)
-        }
-        Command::Gravity {
-            command: GravityCommand::Update,
-        } => {
-            init_tracing(&config.log.level)?;
-            fenrir::gravity_update(config)
         }
         Command::Client(command) => cli::run(command, &config, cli.json),
     }

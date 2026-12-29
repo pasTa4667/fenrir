@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Opt-in native M4 load check. Run `fenrir gravity update` with the M4 demo first.
+"""Opt-in native M4 load check. Serve the M4 demo once and wait for its lists first:
+
+    target/release/fenrir serve --config deploy/fenrir.m4.toml &
+    target/release/fenrir gravity update --config deploy/fenrir.m4.toml; kill %1
 
 Copies only managed state/gravity into a private temporary directory. Uses a loopback
 fake upstream, never sends benchmark DNS traffic to the internet. Rate limiting is
@@ -25,7 +28,7 @@ def packet(name):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--qps", type=int, default=1000)
     parser.add_argument("--seconds", type=int, default=5)
     args = parser.parse_args()
@@ -35,7 +38,7 @@ def main():
     source = root / "target/fenrir-m4-demo"
     binary = root / "target/release/fenrir"
     if not (source / "gravity.bin").exists():
-        parser.error("first run: target/release/fenrir gravity update --config deploy/fenrir.m4.toml")
+        parser.error("serve deploy/fenrir.m4.toml first, see --help")
     with tempfile.TemporaryDirectory(prefix="fenrir-m4-bench-") as temporary:
         data = pathlib.Path(temporary)
         with sqlite3.connect(f"file:{source / 'fenrir.db'}?mode=ro", uri=True) as original:
@@ -72,9 +75,11 @@ def main():
         reservation.bind(("127.0.0.1", 0))
         port = reservation.getsockname()[1]
         reservation.close()
+        with socket.create_server(("127.0.0.1", 0)) as reservation:
+            api_port = reservation.getsockname()[1]
         config = data / "bench.toml"
         config.write_text(f"[server]\nlisten=['127.0.0.1:{port}']\nrate_count=0\n"
-                          f"[storage]\ndata_dir='{data}'\n[upstream]\n"
+                          f"[api]\nport={api_port}\n[storage]\ndata_dir='{data}'\n[upstream]\n"
                           f"servers=['127.0.0.1:{fake.getsockname()[1]}']\n")
         log = (data / "serve.log").open("w")
         process = None

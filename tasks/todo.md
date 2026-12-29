@@ -2341,18 +2341,18 @@ and a basic status (SPEC-api §2, §7, §8).
 
 ## Phase W: Management
 
-### - [ ] M5.7 CLI: adlists and `gravity update`
+### - [x] M5.7 CLI: adlists and `gravity update`
 
 **Description:** Manage subscriptions and start updates. The offline `gravity update` goes away.
 
 **Acceptance criteria:**
-- [ ] `adlist list|add|enable|disable|remove`. Adding or enabling starts an update
-- [ ] `gravity update` starts or joins an update, waits, and prints one line per list. Exit code 1 if
+- [x] `adlist list|add|enable|disable|remove`. Adding or enabling starts an update
+- [x] `gravity update` starts or joins an update, waits, and prints one line per list. Exit code 1 if
       a list was stale or skipped
-- [ ] Local paths are refused. `bench/m4.py` works with the new command
+- [x] Local paths are refused. `bench/m4.py` works with the new command
 
 **Verification:**
-- [ ] E2E with a loopback list server: add → blocked; disable → resolves; two updates at once → one
+- [x] E2E with a loopback list server: add → blocked; disable → resolves; two updates at once → one
       download; remove, then add another → nothing left over
 
 **Dependencies:** M5.3, M5.6

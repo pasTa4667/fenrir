@@ -48,6 +48,7 @@ pub async fn serve(
         .route("/api/status", get(status))
         .route("/api/state", get(state))
         .route("/api/edit", post(edit))
+        .route("/api/gravity", post(gravity))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         // Last, so it runs first, also for unknown paths.
         .layer(from_fn_with_state(api.clone(), authorize))
@@ -82,6 +83,11 @@ async fn state(State(api): State<Api>) -> Result<Json<Managed>, Error> {
 async fn edit(State(api): State<Api>, Json(edit): Json<Edit>) -> Result<Json<Value>, Error> {
     let changed = api.ask(|reply| Request::Edit(edit, reply)).await?;
     Ok(Json(json!({ "changed": changed })))
+}
+
+async fn gravity(State(api): State<Api>) -> Result<(StatusCode, Json<Value>), Error> {
+    let run = api.ask(Request::Gravity).await?;
+    Ok((StatusCode::ACCEPTED, Json(json!({ "run": run }))))
 }
 
 impl Api {

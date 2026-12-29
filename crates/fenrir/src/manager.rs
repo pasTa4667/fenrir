@@ -114,6 +114,14 @@ impl Manager {
             Request::Status(reply) => drop(reply.send(Ok(self.status()))),
             Request::State(reply) => drop(reply.send(Ok(self.state.clone()))),
             Request::Edit(edit, reply) => drop(reply.send(self.edit(edit).await)),
+            Request::Gravity(reply) => {
+                if self.update.is_empty() {
+                    self.start_update();
+                }
+                // If another run follows because a list was added, only that one has it.
+                let run = self.last.run + 1 + u64::from(self.rerun);
+                drop(reply.send(Ok(run)));
+            }
         }
     }
 

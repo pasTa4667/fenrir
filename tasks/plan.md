@@ -640,7 +640,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 - [x] M5.6 CLI: `status`, `allow` and `deny`
 
 **Phase W: Management**
-- [ ] M5.7 CLI: adlists and `gravity update`
+- [x] M5.7 CLI: adlists and `gravity update`
 - [ ] M5.8 CLI: groups, clients, records and routes
 - [ ] M5.9 `fenrir query`: why is this blocked?
 

@@ -8,7 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use fenrir::Config;
-use fenrir_api::{Edit, Status};
+use fenrir_api::{Edit, ListResult, Outcome, Status};
 use fenrir_store::Managed;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -25,6 +25,41 @@ pub enum Command {
     /// Names that are always blocked
     #[command(subcommand)]
     Deny(Rules),
+    /// Subscribed blocklists and allowlists
+    #[command(subcommand)]
+    Adlist(Adlists),
+    /// The compiled adlists
+    #[command(subcommand)]
+    Gravity(Gravity),
+}
+
+#[derive(Subcommand)]
+pub enum Adlists {
+    List,
+    /// Subscribe to a list, or change its groups
+    Add {
+        url: String,
+        /// Its names are never blocked, instead of blocked
+        #[arg(long)]
+        allow: bool,
+        #[command(flatten)]
+        groups: Groups,
+    },
+    Enable {
+        id: u16,
+    },
+    Disable {
+        id: u16,
+    },
+    Remove {
+        id: u16,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Gravity {
+    /// Download the adlists now, and wait for the result
+    Update,
 }
 
 #[derive(Subcommand)]
@@ -72,6 +107,8 @@ pub fn run(command: Command, config: &Config, json: bool) -> anyhow::Result<()> 
         Command::Status => api.show("/api/status", status),
         Command::Allow(rules) => api.rules(0, rules),
         Command::Deny(rules) => api.rules(1, rules),
+        Command::Adlist(command) => api.adlists(command),
+        Command::Gravity(Gravity::Update) => api.update(),
     }
 }
 
@@ -157,6 +194,53 @@ impl Api {
         }
     }
 
+    fn adlists(&self, command: Adlists) -> anyhow::Result<()> {
+        let edit = match command {
+            Adlists::List => {
+                return self.show("/api/state", |state: Managed| {
+                    table(state.adlists.iter().map(|l| {
+                        let kind = if l.allow { "allow" } else { "block" };
+                        let enabled = if l.enabled { "on" } else { "off" };
+                        let groups = group_names(&state, l.groups);
+                        let id = l.id.to_string();
+                        [id, enabled.into(), kind.into(), groups, l.source.clone()]
+                    }))
+                });
+            }
+            Adlists::Add { url, allow, groups } => Edit::AddAdlist {
+                source: url,
+                allow,
+                groups: self.groups(&groups)?,
+            },
+            Adlists::Enable { id } => Edit::SetAdlist { id, enabled: true },
+            Adlists::Disable { id } => Edit::SetAdlist { id, enabled: false },
+            Adlists::Remove { id } => Edit::RemoveAdlist { id },
+        };
+        self.edit(&edit)
+    }
+
+    /// Starts or joins an update and waits for it. Fails if a list couldn't be downloaded.
+    fn update(&self) -> anyhow::Result<()> {
+        let started: Value = serde_json::from_str(&self.call("POST", "/api/gravity", "")?)?;
+        let run = started["run"].as_u64().context("invalid answer")?;
+        let gravity = loop {
+            let status: Status = self.get("/api/status")?;
+            if status.gravity.run >= run {
+                break status.gravity;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        };
+        print(&match self.json {
+            true => serde_json::to_string(&gravity)?,
+            false => lists(&gravity),
+        })?;
+        let failed = |l: &ListResult| matches!(l.outcome, Outcome::Stale | Outcome::Skipped);
+        if gravity.error.is_some() || gravity.lists.iter().any(failed) {
+            bail!("the update isn't complete");
+        }
+        Ok(())
+    }
+
     /// The bit mask of the named groups.
     fn groups(&self, groups: &Groups) -> anyhow::Result<u64> {
         if groups.names.is_empty() {
@@ -197,7 +281,7 @@ fn status(s: Status) -> String {
         true => "updating now",
         false => "idle",
     };
-    table([
+    let mut text = table([
         [
             "Fenrir".into(),
             format!("{}, up {}", s.version, age(s.uptime_secs)),
@@ -207,7 +291,28 @@ fn status(s: Status) -> String {
             "Gravity".into(),
             format!("{} names, {gravity}", s.gravity.entries),
         ],
-    ])
+    ]);
+    if s.gravity.run > 0 {
+        text += &format!("\n\nLast gravity update\n{}", lists(&s.gravity));
+    }
+    text
+}
+
+/// One line per list of the last update.
+fn lists(gravity: &fenrir_api::Gravity) -> String {
+    if let Some(error) = &gravity.error {
+        return format!("Failed, nothing changed: {error}");
+    }
+    table(gravity.lists.iter().map(|l| {
+        let error = l.error.clone().unwrap_or_default();
+        let outcome = match l.outcome {
+            Outcome::Updated => "updated",
+            Outcome::Unchanged => "unchanged",
+            Outcome::Stale => "stale: using the last good copy",
+            Outcome::Skipped => "skipped",
+        };
+        [l.id.to_string(), outcome.into(), l.source.clone(), error]
+    }))
 }
 
 /// A duration in its largest whole unit.

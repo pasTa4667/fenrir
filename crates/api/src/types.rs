@@ -80,6 +80,8 @@ pub enum Request {
     State(Reply<Managed>),
     /// Change it; answers whether anything changed.
     Edit(Edit, Reply<bool>),
+    /// Start a gravity update, or join the one that's coming; answers its number ([`Gravity::run`]).
+    Gravity(Reply<u64>),
 }
 
 /// The overview behind `fenrir status` (SPEC-api §4).
