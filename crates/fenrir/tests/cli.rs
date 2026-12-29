@@ -442,3 +442,25 @@ async fn log_tail_and_search_show_the_queries_sent() -> Result<(), String> {
     assert!(error.unwrap_err().contains("like 5m"));
     Ok(())
 }
+
+#[tokio::test(flavor = "local")]
+async fn blocking_off_for_a_moment() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let config = "[blocking]\ndeny=['ads.test']";
+    let f = Fenrir::start(temp_dir("cli-pause"), upstream.addr(), config).await;
+    let text = f.cli(&["blocking", "off", "--for", "5m"]).await?;
+    assert!(text.starts_with("Blocking is off for another "), "{text}");
+    assert!(f.cli(&["status"]).await?.contains("off for another"));
+    assert!(
+        f.cli(&["query", "ads.test"])
+            .await?
+            .contains("blocking is off")
+    );
+    assert_eq!(ask(f.dns, "ads.test").await, FORWARDED);
+    assert_eq!(f.cli(&["blocking", "on"]).await?, "Blocking is on.\n");
+    f.cli(&["blocking", "off", "--for", "1s"]).await?;
+    assert_eq!(ask(f.dns, "ads.test").await, FORWARDED);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(ask(f.dns, "ads.test").await, BLOCKED);
+    Ok(())
+}

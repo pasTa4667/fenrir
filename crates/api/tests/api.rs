@@ -14,11 +14,12 @@ use tokio::sync::mpsc;
 const TOKEN: &str = "0123456789abcdef";
 
 /// Every route. A new one must be added here, so that its token check is tested.
-const ROUTES: [(&str, &str); 7] = [
+const ROUTES: [(&str, &str); 8] = [
     ("GET", "/api/status"),
     ("GET", "/api/state"),
     ("POST", "/api/edit"),
     ("POST", "/api/gravity"),
+    ("POST", "/api/blocking"),
     ("GET", "/api/explain"),
     ("GET", "/api/log"),
     ("GET", "/api/history"),

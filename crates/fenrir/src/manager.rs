@@ -25,6 +25,7 @@ use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
 use tracing::warn;
 
+use crate::daemon::Table;
 use crate::edit::{apply, domain};
 use crate::gravity::Update;
 use crate::{Config, Resolver, managed_policy, update_gravity};
@@ -46,6 +47,8 @@ pub struct Manager {
     resolver: Resolver,
     writer: WriterHandle,
     log: mpsc::Sender<Read>,
+    /// `blocking.enabled` from the API instead of the config, and until when.
+    switch: Option<(bool, Option<Instant>)>,
     /// The last history search, maybe still running.
     search: Option<JoinHandle<()>>,
     /// The running update, if any. Dropping the manager cancels it.
@@ -83,7 +86,7 @@ impl Manager {
             }
         };
         let gravity = Arc::new(gravity);
-        let policy = build(&config, &state, &gravity).await?;
+        let policy = build(config.clone(), &state, &gravity).await?;
         let resolver = Resolver::new(&config.upstream, &state.routes)?;
         Ok(Self {
             started: now,
@@ -94,6 +97,7 @@ impl Manager {
             resolver,
             writer,
             log,
+            switch: None,
             search: None,
             update: JoinSet::new(),
             updating: AdlistSet::EMPTY,
@@ -124,6 +128,10 @@ impl Manager {
                 }
                 () = tokio::time::sleep_until(self.next_update), if self.update.is_empty() => {
                     self.start_update();
+                }
+                () = until(self.switch.and_then(|s| s.1)) => {
+                    // The state is valid, so this can't fail.
+                    let _ = self.set_blocking(None).await;
                 }
             }
         }
@@ -160,6 +168,15 @@ impl Manager {
                 let search = move || drop(reply.send(search(&dir, &query)));
                 self.search = Some(tokio::task::spawn_blocking(search));
             }
+            Request::Blocking(wanted, reply) => {
+                let end = wanted.for_secs.map(Duration::from_secs);
+                let end = end.and_then(|time| Instant::now().checked_add(time));
+                let differs = wanted.enabled != self.config.blocking.enabled;
+                let switch = differs.then_some((wanted.enabled, end));
+                let set = self.set_blocking(switch).await;
+                let set = set.map(|()| self.blocking());
+                drop(reply.send(set.map_err(|e| Error::new(500, format!("{e:#}")))));
+            }
             Request::Gravity(reply) => {
                 if self.update.is_empty() {
                     self.start_update();
@@ -182,10 +199,7 @@ impl Manager {
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
             uptime_secs: self.started.elapsed().as_secs(),
-            blocking: Blocking {
-                enabled: self.config.blocking.enabled,
-                for_secs: None,
-            },
+            blocking: self.blocking(),
             gravity: Gravity {
                 entries: self.gravity.len(),
                 running: !self.update.is_empty(),
@@ -194,6 +208,26 @@ impl Manager {
             upstreams: self.resolver.status(),
             ..Status::default()
         }
+    }
+
+    fn blocking(&self) -> Blocking {
+        let (enabled, end) = self.switch.unwrap_or((self.config.blocking.enabled, None));
+        Blocking {
+            enabled,
+            for_secs: end.map(|end| (end - Instant::now()).as_secs()),
+        }
+    }
+
+    /// Edits and gravity updates keep the switch (SPEC-daemon §13.3).
+    async fn set_blocking(
+        &mut self,
+        switch: Option<(bool, Option<Instant>)>,
+    ) -> anyhow::Result<()> {
+        self.switch = switch;
+        let ready = self.prepare(&self.config, &self.state, &self.gravity);
+        let ready = ready.await?;
+        self.publish(ready);
+        Ok(())
     }
 
     /// Asks the live policy, exactly like a query would (SPEC-api §5).
@@ -245,22 +279,38 @@ impl Manager {
         if !apply(&mut state, edit, &taken)? {
             return Ok(false);
         }
-        let table = self.resolver.table(&self.config.upstream, &state.routes);
-        let ready = match (build(&self.config, &state, &self.gravity).await, table) {
-            (Ok(policy), Ok(table)) => (policy, table),
-            (Err(e), _) | (_, Err(e)) => return Err(Error::new(400, format!("{e:#}"))),
-        };
+        let ready = self.prepare(&self.config, &state, &self.gravity).await;
+        let ready = ready.map_err(|e| Error::new(400, format!("{e:#}")))?;
         self.save(state.clone())
             .await
             .map_err(|e| Error::new(503, format!("not saved: {e:#}")))?;
         self.state = state;
-        // No `.await` between these two, so no query sees a route without its resolver.
-        self.policy.store(ready.0);
-        self.resolver.set(ready.1);
+        self.publish(ready);
         if fetch {
             self.request_update();
         }
         Ok(true)
+    }
+
+    /// Builds everything queries use, without publishing it.
+    async fn prepare(
+        &self,
+        config: &Config,
+        state: &Managed,
+        gravity: &Arc<Blocklist>,
+    ) -> anyhow::Result<(Arc<PolicySnapshot>, Table)> {
+        let mut config = config.clone();
+        if let Some((enabled, _)) = self.switch {
+            config.blocking.enabled = enabled;
+        }
+        let table = self.resolver.table(&config.upstream, &state.routes)?;
+        Ok((build(config, state, gravity).await?, table))
+    }
+
+    /// Not `async`, so no query sees a new route without its resolver.
+    fn publish(&self, (policy, table): (Arc<PolicySnapshot>, Table)) {
+        self.policy.store(policy);
+        self.resolver.set(table);
     }
 
     async fn save(&self, state: Managed) -> anyhow::Result<()> {
@@ -296,7 +346,13 @@ impl Manager {
             Ok(update) => {
                 self.last.lists = update.lists;
                 match update.gravity {
-                    Some(gravity) => self.publish(gravity).await,
+                    Some(gravity) => {
+                        let ready = self.prepare(&self.config, &self.state, &gravity).await;
+                        ready.map(|ready| {
+                            self.publish(ready);
+                            self.gravity = gravity;
+                        })
+                    }
                     None => Ok(()),
                 }
             }
@@ -319,22 +375,15 @@ impl Manager {
             self.start_update();
         }
     }
-
-    async fn publish(&mut self, gravity: Arc<Blocklist>) -> anyhow::Result<()> {
-        let policy = build(&self.config, &self.state, &gravity).await?;
-        self.policy.store(policy);
-        self.gravity = gravity;
-        Ok(())
-    }
 }
 
 /// Builds the complete policy on the blocking pool.
 async fn build(
-    config: &Config,
+    config: Config,
     state: &Managed,
     gravity: &Arc<Blocklist>,
 ) -> anyhow::Result<Arc<PolicySnapshot>> {
-    let (config, state, gravity) = (config.clone(), state.clone(), gravity.clone());
+    let (state, gravity) = (state.clone(), gravity.clone());
     let build = move || managed_policy(&config, &state, gravity).map(Arc::new);
     tokio::task::spawn_blocking(build).await?
 }
@@ -371,6 +420,13 @@ fn search(dir: &Path, query: &HistoryQuery) -> Result<HistoryPage, Error> {
     });
     let (events, complete) = found.map_err(|e| Error::new(500, e.to_string()))?;
     Ok(HistoryPage { complete, events })
+}
+
+async fn until(end: Option<Instant>) {
+    match end {
+        Some(end) => tokio::time::sleep_until(end).await,
+        None => std::future::pending().await,
+    }
 }
 
 fn interval(config: &Config) -> Duration {

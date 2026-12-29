@@ -10,7 +10,8 @@ use clap::{Args, Subcommand};
 use fenrir::Config;
 use fenrir::config::UpstreamAddr;
 use fenrir_api::{
-    Edit, Explanation, HistoryPage, HistoryQuery, ListResult, LogPage, Outcome, STATUSES, Status,
+    Blocking, Edit, Explanation, HistoryPage, HistoryQuery, ListResult, LogPage, Outcome, STATUSES,
+    Status,
 };
 use fenrir_store::{HistoryRow, Managed};
 use serde::de::DeserializeOwned;
@@ -58,6 +59,19 @@ pub enum Command {
     /// The query log
     #[command(subcommand)]
     Log(Logs),
+    /// Switch blocking on or off
+    #[command(subcommand)]
+    Blocking(Switch),
+}
+
+#[derive(Subcommand)]
+pub enum Switch {
+    On,
+    Off {
+        /// Only for this long, like 5m
+        #[arg(long = "for", value_name = "TIME", value_parser = duration)]
+        time: Option<u64>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -245,6 +259,19 @@ pub fn run(command: Command, config: &Config, json: bool) -> anyhow::Result<()> 
                 let note = "If it's an alias (CNAME), its target may still be blocked.";
                 format!("{verdict}: {}{rules}\n{note}", e.reason)
             })
+        }
+        Command::Blocking(switch) => {
+            let (enabled, for_secs) = match switch {
+                Switch::On => (true, None),
+                Switch::Off { time } => (false, time),
+            };
+            let wanted = serde_json::to_string(&Blocking { enabled, for_secs })?;
+            let body = api.call("POST", "/api/blocking", &wanted)?;
+            if json {
+                return print(&body);
+            }
+            let now = blocking(&serde_json::from_str(&body)?);
+            print(&format!("Blocking is {now}."))
         }
         Command::Log(Logs::Tail { filter }) => api.tail(filter),
         Command::Log(Logs::Search {
@@ -556,8 +583,15 @@ fn group_names(state: &Managed, mask: u64) -> String {
     names.join(", ")
 }
 
+fn blocking(b: &Blocking) -> String {
+    let now = if b.enabled { "on" } else { "off" };
+    match b.for_secs {
+        Some(left) => format!("{now} for another {}", age(left)),
+        None => now.into(),
+    }
+}
+
 fn status(s: Status) -> String {
-    let blocking = if s.blocking.enabled { "on" } else { "off" };
     let updating = if s.gravity.running {
         ", updating now"
     } else {
@@ -568,7 +602,7 @@ fn status(s: Status) -> String {
             "Fenrir".into(),
             format!("{}, up {}", s.version, age(s.uptime_secs)),
         ],
-        ["Blocking".into(), blocking.into()],
+        ["Blocking".into(), blocking(&s.blocking)],
         [
             "Gravity".into(),
             format!("{} names{updating}", s.gravity.entries),

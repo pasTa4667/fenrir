@@ -49,6 +49,7 @@ pub async fn serve(
         .route("/api/state", get(state))
         .route("/api/edit", post(edit))
         .route("/api/gravity", post(gravity))
+        .route("/api/blocking", post(blocking))
         .route("/api/explain", get(explain))
         .route("/api/log", get(log))
         .route("/api/history", get(history))
@@ -86,6 +87,14 @@ async fn state(State(api): State<Api>) -> Result<Json<Managed>, Error> {
 async fn edit(State(api): State<Api>, Json(edit): Json<Edit>) -> Result<Json<Value>, Error> {
     let changed = api.ask(|reply| Request::Edit(edit, reply)).await?;
     Ok(Json(json!({ "changed": changed })))
+}
+
+async fn blocking(
+    State(api): State<Api>,
+    Json(wanted): Json<Blocking>,
+) -> Result<Json<Blocking>, Error> {
+    let now = api.ask(|reply| Request::Blocking(wanted, reply)).await;
+    now.map(Json)
 }
 
 async fn explain(

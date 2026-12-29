@@ -5,7 +5,7 @@ mod common;
 use std::time::{Duration, Instant};
 
 use common::{
-    BLOCKED, FORWARDED, ListServer, Live, ask, eventually, finished, subscribe, temp_dir,
+    BLOCKED, FORWARDED, ListServer, Live, ask, eventually, finished, skip, subscribe, temp_dir,
 };
 use fenrir_api::{Edit, Outcome};
 
@@ -13,13 +13,6 @@ use fenrir_api::{Edit, Outcome};
 async fn outcomes(live: &Live) -> Vec<Outcome> {
     let lists = live.status().await.gravity.lists;
     lists.iter().map(|l| l.outcome).collect()
-}
-
-/// Jumps past a retry's wait, in tokio's clock only.
-async fn skip(seconds: u64) {
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(seconds)).await;
-    tokio::time::resume();
 }
 
 #[tokio::test(flavor = "local")]

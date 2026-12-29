@@ -5,9 +5,10 @@ mod common;
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use common::{
-    BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, finished, subscribe, temp_dir,
+    BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, finished, skip, subscribe,
+    temp_dir,
 };
-use fenrir_api::{Edit, HistoryQuery, Request};
+use fenrir_api::{Blocking, Edit, HistoryQuery, Request};
 use fenrir_testkit::FakeUpstream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -207,5 +208,59 @@ async fn only_one_history_search_runs_at_a_time() {
     assert!(first.unwrap().complete);
     assert_eq!(second.unwrap_err().status, 503);
     assert!(search().await.is_ok());
+    live.stop().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn a_pause_ends_by_itself_and_survives_edits_and_updates() {
+    let lists = ListServer::start().await;
+    lists.set("/ads", "ads.test\n");
+    let live = Live::start(temp_dir("live-pause")).await;
+    finished(&live, 1).await;
+    live.edit(deny("denied.test")).await.unwrap();
+    let switch = async |enabled, for_secs| {
+        let wanted = Blocking { enabled, for_secs };
+        live.call(|reply| Request::Blocking(wanted, reply))
+            .await
+            .unwrap()
+    };
+    assert!(!switch(false, Some(300)).await.enabled);
+    let left = live.status().await.blocking.for_secs.unwrap();
+    assert!((298..=300).contains(&left), "{left}");
+    assert_eq!(ask(live.dns, "denied.test").await, FORWARDED);
+
+    // Neither an edit nor an update ends it; local records and routes keep working.
+    live.edit(subscribe(lists.url("/ads"))).await.unwrap();
+    finished(&live, 2).await;
+    let record = Edit::AddRecord {
+        name: "nas.home".into(),
+        rrtype: 1,
+        value: "192.0.2.77".into(),
+        ttl: 60,
+    };
+    live.edit(record).await.unwrap();
+    assert_eq!(ask(live.dns, "ads.test").await, FORWARDED);
+    assert_eq!(ask(live.dns, "nas.home").await, "192.0.2.77");
+
+    // A second pause replaces the first one.
+    skip(200).await;
+    switch(false, Some(300)).await;
+    skip(200).await;
+    assert_eq!(ask(live.dns, "denied.test").await, FORWARDED);
+    skip(101).await;
+    eventually("blocking is back", async || {
+        live.status().await.blocking.enabled
+    })
+    .await;
+    assert_eq!(live.status().await.blocking.for_secs, None);
+    assert_eq!(ask(live.dns, "denied.test").await, BLOCKED);
+    assert_eq!(ask(live.dns, "ads.test").await, BLOCKED);
+
+    // Without a time it stays off until it's switched on.
+    assert_eq!(switch(false, None).await, live.status().await.blocking);
+    skip(100_000).await;
+    assert_eq!(ask(live.dns, "denied.test").await, FORWARDED);
+    switch(true, None).await;
+    assert_eq!(ask(live.dns, "denied.test").await, BLOCKED);
     live.stop().await;
 }

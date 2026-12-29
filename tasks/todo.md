@@ -2442,16 +2442,16 @@ printing.
 
 **Estimated scope:** M, about 150 lines
 
-### - [ ] M5.12 `fenrir blocking off --for 5m`
+### - [x] M5.12 `fenrir blocking off --for 5m`
 
 **Description:** Pause blocking (SPEC-daemon §13.3).
 
 **Acceptance criteria:**
-- [ ] Blocking comes back by itself, and `status` shows the time left
-- [ ] Edits and updates during a pause don't end it. Local records and routes keep working
+- [x] Blocking comes back by itself, and `status` shows the time left
+- [x] Edits and updates during a pause don't end it. Local records and routes keep working
 
 **Verification:**
-- [ ] Tests with a paused clock: expiry, a second pause, an edit during a pause
+- [x] Tests with a paused clock: expiry, a second pause, an edit during a pause
 
 **Dependencies:** M5.6
 
@@ -2459,8 +2459,8 @@ printing.
 
 **Estimated scope:** S, about 40 lines
 
-### - [ ] Checkpoint X: Visibility
-- [ ] Gate passes. Status, tail and search agree with the queries sent
+### - [x] Checkpoint X: Visibility
+- [x] Gate passes. Status, tail and search agree with the queries sent
 - [ ] Felix reviews → push
 
 ## Phase Y: Service

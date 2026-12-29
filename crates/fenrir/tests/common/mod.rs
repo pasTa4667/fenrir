@@ -359,3 +359,10 @@ impl Drop for Fenrir {
         let _ = self.process.wait();
     }
 }
+
+/// Jumps ahead, in tokio's clock only.
+pub async fn skip(seconds: u64) {
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+}

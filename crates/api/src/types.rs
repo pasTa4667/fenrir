@@ -82,6 +82,8 @@ pub enum Request {
     State(Reply<Managed>),
     /// Change it; answers whether anything changed.
     Edit(Edit, Reply<bool>),
+    /// Switch blocking on or off.
+    Blocking(Blocking, Reply<Blocking>),
     /// Start a gravity update, or join the one that's coming; answers its number ([`Gravity::run`]).
     Gravity(Reply<u64>),
     /// What would happen to a query, and why.
@@ -240,7 +242,8 @@ pub struct Upstream {
 pub struct Blocking {
     /// On or off.
     pub enabled: bool,
-    /// For how many seconds, until the config applies again; `None` = no limit.
+    /// For how many seconds from now; then the config applies again. `None` = no limit.
+    #[serde(default)]
     pub for_secs: Option<u64>,
 }
 

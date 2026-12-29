@@ -647,7 +647,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 **Phase X: Visibility**
 - [x] M5.10 Numbers in `fenrir status`
 - [x] M5.11 `fenrir log tail` and `log search`
-- [ ] M5.12 `fenrir blocking off --for 5m`
+- [x] M5.12 `fenrir blocking off --for 5m`
 
 **Phase Y: Service**
 - [ ] M5.13 `check-config` and SIGHUP
