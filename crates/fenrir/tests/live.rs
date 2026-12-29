@@ -2,10 +2,11 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use common::{BLOCKED, FORWARDED, ListServer, Live, ask, deny, eventually, subscribe, temp_dir};
 use fenrir_api::{Edit, Request};
+use fenrir_testkit::FakeUpstream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
@@ -120,7 +121,7 @@ async fn a_list_added_during_an_update_gets_one_more() {
 #[tokio::test(flavor = "local")]
 async fn a_steady_query_load_gets_every_answer_across_100_edits() {
     let live = Live::start(temp_dir("live-load")).await;
-    let (dns, done) = (live.dns, std::rc::Rc::new(std::cell::Cell::new(false)));
+    let (dns, done) = (live.dns, Rc::new(Cell::new(false)));
     let stop = done.clone();
     let load = tokio::task::spawn_local(async move {
         let mut answers = 0;
@@ -140,5 +141,56 @@ async fn a_steady_query_load_gets_every_answer_across_100_edits() {
     }
     done.set(true);
     assert!(load.await.unwrap() >= 50);
+    live.stop().await;
+}
+
+#[tokio::test(flavor = "local")]
+async fn routes_change_under_load_without_a_failed_query() {
+    let live = Live::start(temp_dir("live-routes")).await;
+    let (a, b) = (FakeUpstream::start().await, FakeUpstream::start().await);
+    let (dns, done) = (live.dns, Rc::new(Cell::new(false)));
+    let stop = done.clone();
+    let load = tokio::task::spawn_local(async move {
+        for i in 0.. {
+            if stop.get() {
+                return i;
+            }
+            // Never SERVFAIL, whichever upstream answers.
+            assert_eq!(ask(dns, &format!("h{i}.lan.test")).await, FORWARDED);
+        }
+        0
+    });
+    let route = |servers: String| Edit::SetRoute {
+        suffix: "lan.test".into(),
+        servers,
+    };
+    // The load's own queries may still be on their way, so only this name counts.
+    let asked = |upstream: &FakeUpstream| {
+        let received = upstream.received();
+        let now = |bytes: &[u8]| bytes.windows(4).any(|w| w == b"\x03now");
+        received.iter().filter(|r| now(&r.bytes)).count()
+    };
+    for _ in 0..20 {
+        for upstream in [&a, &b] {
+            let before = asked(upstream);
+            assert_eq!(
+                live.edit(route(upstream.addr().to_string())).await,
+                Ok(true)
+            );
+            assert_eq!(ask(live.dns, "now.lan.test").await, FORWARDED);
+            assert_eq!(asked(upstream), before + 1, "the next query uses the route");
+        }
+        let suffix = "lan.test".into();
+        assert_eq!(live.edit(Edit::RemoveRoute { suffix }).await, Ok(true));
+        let before = (asked(&a), asked(&b));
+        assert_eq!(ask(live.dns, "now.lan.test").await, FORWARDED);
+        assert_eq!((asked(&a), asked(&b)), before);
+    }
+    done.set(true);
+    assert!(load.await.unwrap() > 0);
+    assert_eq!(
+        live.edit(route("nas:53".into())).await.unwrap_err().status,
+        400
+    );
     live.stop().await;
 }

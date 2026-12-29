@@ -1,5 +1,5 @@
-//! The one owner of live state (SPEC-daemon §13.1): managed entities, the mapped gravity and the
-//! published policy.
+//! The one owner of live state (SPEC-daemon §13.1): managed entities, the mapped gravity, the
+//! published policy and the resolver table.
 //!
 //! It handles one thing at a time, so an edit and a finished download can't overwrite each other.
 //! Everything slow (compiling a policy, SQLite, HTTP) runs elsewhere and is awaited here.
@@ -20,7 +20,7 @@ use tracing::warn;
 
 use crate::edit::apply;
 use crate::gravity::Update;
-use crate::{Config, managed_policy, update_gravity};
+use crate::{Config, Resolver, managed_policy, update_gravity};
 
 /// The first retry after an update with a failed list; it doubles up to the regular interval.
 const FIRST_RETRY: Duration = Duration::from_secs(60);
@@ -31,6 +31,7 @@ pub struct Manager {
     state: Managed,
     gravity: Arc<Blocklist>,
     policy: Arc<ArcSwap<PolicySnapshot>>,
+    resolver: Resolver,
     writer: WriterHandle,
     /// The running update, if any. Dropping the manager cancels it.
     update: JoinSet<anyhow::Result<Update>>,
@@ -63,11 +64,13 @@ impl Manager {
         };
         let gravity = Arc::new(gravity);
         let policy = build(&config, &state, &gravity).await?;
+        let resolver = Resolver::new(&config.upstream, &state.routes)?;
         Ok(Self {
             config,
             state,
             gravity,
             policy: Arc::new(ArcSwap::new(policy)),
+            resolver,
             writer,
             update: JoinSet::new(),
             updating: AdlistSet::EMPTY,
@@ -81,6 +84,11 @@ impl Manager {
     /// The published policy, for the pipeline.
     pub fn policy(&self) -> Arc<ArcSwap<PolicySnapshot>> {
         self.policy.clone()
+    }
+
+    /// The resolver table, for the pipeline.
+    pub fn resolver(&self) -> Resolver {
+        self.resolver.clone()
     }
 
     /// Serves `requests` and scheduled updates until cancelled.
@@ -128,13 +136,18 @@ impl Manager {
         if !apply(&mut state, edit, &taken)? {
             return Ok(false);
         }
-        let policy = build(&self.config, &state, &self.gravity).await;
-        let policy = policy.map_err(|e| Error::new(400, format!("{e:#}")))?;
+        let table = self.resolver.table(&self.config.upstream, &state.routes);
+        let ready = match (build(&self.config, &state, &self.gravity).await, table) {
+            (Ok(policy), Ok(table)) => (policy, table),
+            (Err(e), _) | (_, Err(e)) => return Err(Error::new(400, format!("{e:#}"))),
+        };
         self.save(state.clone())
             .await
             .map_err(|e| Error::new(503, format!("not saved: {e:#}")))?;
         self.state = state;
-        self.policy.store(policy);
+        // No `.await` between these two, so no query sees a route without its resolver.
+        self.policy.store(ready.0);
+        self.resolver.set(ready.1);
         if fetch {
             self.request_update();
         }

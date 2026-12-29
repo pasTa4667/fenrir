@@ -151,11 +151,12 @@ impl Live {
         let opened = config.clone();
         let startup = tokio::task::spawn_blocking(move || open_managed(&opened));
         let startup = startup.await.unwrap().unwrap();
-        let state = startup.state.clone();
+
         let writer = startup.writer.handle();
-        let manager = Manager::new(config.clone(), state.clone(), writer).await;
+        let manager = Manager::new(config.clone(), startup.state.clone(), writer).await;
         let manager = manager.unwrap();
-        let daemon = Daemon::bind_managed(&config, manager.policy(), NoopSink, &state).unwrap();
+        let daemon =
+            Daemon::bind_managed(&config, manager.policy(), NoopSink, manager.resolver()).unwrap();
         let dns = daemon.udp_addrs()[0];
         let (requests, inbox) = mpsc::channel(16);
         let tasks = [

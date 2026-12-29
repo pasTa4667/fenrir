@@ -2270,16 +2270,16 @@ SPEC-gravity "Failing lists"). **Fixes a bug that exists today.**
 
 **Estimated scope:** S, about 80 lines
 
-### - [ ] M5.4 Swap routes and upstreams while serving
+### - [x] M5.4 Swap routes and upstreams while serving
 
 **Description:** Make the resolver table replaceable (SPEC-daemon §13.1, step 4).
 
 **Acceptance criteria:**
-- [ ] A route added, changed or removed works on the next query, with no SERVFAIL in between
-- [ ] The default upstreams can be replaced the same way. Unchanged ones keep their health data
+- [x] A route added, changed or removed works on the next query, with no SERVFAIL in between
+- [x] The default upstreams can be replaced the same way. Unchanged ones keep their health data
 
 **Verification:**
-- [ ] E2E: route changes under a steady load. The zero-allocation tests still pass
+- [x] E2E: route changes under a steady load. The zero-allocation tests still pass
 
 **Dependencies:** M5.2
 

@@ -39,14 +39,14 @@ async fn run_services(
     shutdown: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
     // DNS starts first: a gravity update never holds it up (SPEC-daemon §13.3).
-    let manager = Manager::new(config.clone(), state.clone(), writer.clone()).await?;
+    let manager = Manager::new(config.clone(), state, writer.clone()).await?;
     let maintenance = &config.maintenance;
     let (sink, log) = Log::new(Limits {
         ring: maintenance.query_ring,
         pending: maintenance.query_ring,
         ..Limits::default()
     })?;
-    let daemon = Daemon::bind_managed(&config, manager.policy(), sink.clone(), &state)?;
+    let daemon = Daemon::bind_managed(&config, manager.policy(), sink.clone(), manager.resolver())?;
     let (dns_tx, dns_rx) = oneshot::channel();
     let (log_tx, log_rx) = oneshot::channel();
     let mut dns = tokio::task::spawn_local(daemon.run_until(async {

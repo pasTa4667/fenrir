@@ -1,6 +1,6 @@
 //! Real UDP clients of different families, source-IP groups and conditional routes.
 use arc_swap::ArcSwap;
-use fenrir::{Config, Daemon, managed_policy};
+use fenrir::{Config, Daemon, Resolver, managed_policy};
 use fenrir_blocklist::{AdlistId, Blocklist, BlocklistBuilder, EntryKind};
 use fenrir_dns_wire::QueryView;
 use fenrir_pipeline::NoopSink;
@@ -106,7 +106,12 @@ async fn grouped_clients_local_records_routes_and_cname_cache_are_isolated() -> 
     builder.add("ads.test", EntryKind::Exact, AdlistId(7))?;
     let gravity = Arc::new(Blocklist::from_bytes(builder.build()?)?);
     let policy = Arc::new(ArcSwap::from_pointee(managed_policy(&c, &state, gravity)?));
-    let daemon = Daemon::bind_managed(&c, policy, NoopSink, &state)?;
+    let daemon = Daemon::bind_managed(
+        &c,
+        policy,
+        NoopSink,
+        Resolver::new(&c.upstream, &state.routes)?,
+    )?;
     let addrs = daemon.udp_addrs();
     let (stop, stopped) = tokio::sync::oneshot::channel();
     let service = tokio::task::spawn_local(daemon.run_until(async {

@@ -141,13 +141,7 @@ pub fn managed_policy(
         builder.local(&r.name, r.rrtype, &r.value, r.ttl)?;
     }
     for r in &state.routes {
-        let servers: Result<Vec<std::net::SocketAddr>, _> =
-            r.servers.lines().map(str::parse).collect();
-        let servers = servers?;
-        ensure!(
-            !servers.is_empty() && servers.len() <= 255,
-            "route needs 1..255 numeric upstreams"
-        );
+        crate::daemon::route_servers(&r.servers)?;
         builder.route(&r.suffix, u16::from(r.id))?;
     }
     Ok(builder.build()?)
