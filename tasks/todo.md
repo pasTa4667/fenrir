@@ -2465,17 +2465,17 @@ printing.
 
 ## Phase Y: Service
 
-### - [ ] M5.13 `check-config` and SIGHUP
+### - [x] M5.13 `check-config` and SIGHUP
 
 **Description:** SPEC-daemon §13.4.
 
 **Acceptance criteria:**
-- [ ] `check-config` applies the same checks as `serve` and opens no socket or database
-- [ ] SIGHUP applies `[upstream]` and `[blocking]`, and warns if another table changed. An invalid
+- [x] `check-config` applies the same checks as `serve` and opens no socket or database
+- [x] SIGHUP applies `[upstream]` and `[blocking]`, and warns if another table changed. An invalid
       file changes nothing
 
 **Verification:**
-- [ ] E2E: change upstream and blocking mode, send SIGHUP, no failed query; then a broken file
+- [x] E2E: change upstream and blocking mode, send SIGHUP, no failed query; then a broken file
 
 **Dependencies:** M5.4
 

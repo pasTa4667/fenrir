@@ -15,6 +15,9 @@ use serde::Deserialize;
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct Config {
+    /// The file this was read from, for reloading.
+    #[serde(skip)]
+    pub path: PathBuf,
     /// `[server]`: listeners and their limits.
     pub server: ServerConfig,
     /// `[upstream]`: where to forward and how long to wait.
@@ -416,6 +419,7 @@ impl Config {
         if let Some(dir) = path.parent() {
             config.resolve_paths(dir);
         }
+        config.path = path.to_owned();
         Ok(config)
     }
 

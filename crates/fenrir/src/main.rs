@@ -27,6 +27,8 @@ struct Cli {
 enum Command {
     /// Run the DNS server
     Serve,
+    /// Check the config file without starting anything
+    CheckConfig,
     #[command(flatten)]
     Client(cli::Command),
 }
@@ -39,6 +41,11 @@ fn main() -> anyhow::Result<()> {
             init_tracing(&config.log.level)?;
             info!(config = %cli.config.display(), "fenrir {}", env!("CARGO_PKG_VERSION"));
             fenrir::serve(config)
+        }
+        Command::CheckConfig => {
+            init_tracing(&config.log.level)?;
+            println!("{} is valid.", cli.config.display());
+            Ok(())
         }
         Command::Client(command) => cli::run(command, &config, cli.json),
     }

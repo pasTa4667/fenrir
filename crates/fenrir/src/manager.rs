@@ -20,10 +20,11 @@ use fenrir_dns_wire::NameBuf;
 use fenrir_policy::{BlockReason, Decision, ForwardReason, PolicySnapshot};
 use fenrir_query_log::{HeavyHitters, Log, Read};
 use fenrir_store::{Database, Managed, WriterHandle, search_history};
+use tokio::signal::unix::{Signal, SignalKind, signal};
 use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, JoinSet};
 use tokio::time::Instant;
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::daemon::Table;
 use crate::edit::{apply, domain};
@@ -47,6 +48,8 @@ pub struct Manager {
     resolver: Resolver,
     writer: WriterHandle,
     log: mpsc::Sender<Read>,
+    /// SIGHUP: read the config file again.
+    hangup: Signal,
     /// `blocking.enabled` from the API instead of the config, and until when.
     switch: Option<(bool, Option<Instant>)>,
     /// The last history search, maybe still running.
@@ -97,6 +100,7 @@ impl Manager {
             resolver,
             writer,
             log,
+            hangup: signal(SignalKind::hangup())?,
             switch: None,
             search: None,
             update: JoinSet::new(),
@@ -129,12 +133,37 @@ impl Manager {
                 () = tokio::time::sleep_until(self.next_update), if self.update.is_empty() => {
                     self.start_update();
                 }
+                Some(()) = self.hangup.recv() => match self.reload().await {
+                    Ok(()) => info!("config reloaded"),
+                    Err(error) => {
+                        let error = format!("{error:#}");
+                        warn!(error, "config not reloaded; nothing changed");
+                    }
+                },
                 () = until(self.switch.and_then(|s| s.1)) => {
                     // The state is valid, so this can't fail.
                     let _ = self.set_blocking(None).await;
                 }
             }
         }
+    }
+
+    /// Applies `[upstream]` and `[blocking]` from the config file (SPEC-daemon §13.4).
+    async fn reload(&mut self) -> anyhow::Result<()> {
+        let path = self.config.path.clone();
+        let new = tokio::task::spawn_blocking(move || Config::load(&path)).await??;
+        let config = Config {
+            upstream: new.upstream.clone(),
+            blocking: new.blocking.clone(),
+            ..self.config.clone()
+        };
+        if config != new {
+            warn!("only [upstream] and [blocking] are reloaded; the rest needs a restart");
+        }
+        let ready = self.prepare(&config, &self.state, &self.gravity).await?;
+        self.config = config;
+        self.publish(ready);
+        Ok(())
     }
 
     /// The client may be gone by the time there's an answer; that's fine.
