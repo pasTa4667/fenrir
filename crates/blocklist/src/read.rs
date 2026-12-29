@@ -238,14 +238,28 @@ impl Blocklist {
         };
         let set = usize::from(u16::from_le_bytes([lo, hi]));
         // A set id ≥ M can only come from a crafted file: treat it as the empty set.
-        if set >= self.sets {
-            return;
+        if set < self.sets {
+            self.add_set(set, found);
         }
+    }
+
+    /// ORs row `set` of the set table into `found`.
+    fn add_set(&self, set: usize, found: &mut AdlistSet) {
         let at = self.sets_at + 8 * self.words * set;
-        for (i, word) in (0..self.words).filter_map(|i| read_u64(bytes, at + 8 * i).map(|w| (i, w)))
-        {
-            found.or_word(i, word);
+        for i in 0..self.words {
+            if let Some(word) = read_u64(self.bytes(), at + 8 * i) {
+                found.or_word(i, word);
+            }
         }
+    }
+
+    /// Every adlist with at least one entry in this file.
+    pub fn adlists(&self) -> AdlistSet {
+        let mut all = AdlistSet::EMPTY;
+        for set in 0..self.sets {
+            self.add_set(set, &mut all);
+        }
+        all
     }
 
     /// The index of `hash` in the sorted hash array, if present.

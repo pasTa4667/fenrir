@@ -25,6 +25,7 @@ fenrir-cache = { path = "crates/cache" }
 fenrir-store = { path = "crates/store" }
 fenrir-gravity = { path = "crates/gravity" }
 fenrir-query-log = { path = "crates/query-log" }
+fenrir-api = { path = "crates/api" }
 
 # Runtime + networking
 tokio = { version = "1.54", default-features = false, features = ["rt", "net", "time", "macros", "sync", "signal", "io-util"] }

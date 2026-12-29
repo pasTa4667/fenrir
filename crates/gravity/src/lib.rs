@@ -4,7 +4,7 @@ mod compile;
 pub use compile::{Candidate, compile};
 mod download;
 mod parse;
-pub use download::{Cached, Downloader};
+pub use download::{Cached, Downloader, is_list_url};
 pub use parse::{MAX_ENTRIES, MAX_SOURCE_BYTES, Parsed, normalize, parse};
 
 /// Invalid/unsafe inputs never become broader blocking rules.

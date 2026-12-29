@@ -498,6 +498,7 @@ dependencies = [
  "anyhow",
  "arc-swap",
  "clap",
+ "fenrir-api",
  "fenrir-blocklist",
  "fenrir-cache",
  "fenrir-dns-server",
@@ -515,6 +516,15 @@ dependencies = [
  "toml",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "fenrir-api"
+version = "0.1.0"
+dependencies = [
+ "fenrir-store",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

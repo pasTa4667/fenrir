@@ -2226,20 +2226,20 @@ Linux ARM64 Docker; no Pi claim. See `bench/results/2026-12-18-M4-tls.md`.
 
 **Estimated scope:** M (docs only)
 
-### - [ ] M5.2 One owner for live state
+### - [x] M5.2 One owner for live state
 
 **Description:** The manager task and `Edit` (SPEC-daemon §13.1–13.2, SPEC-api §3). Scheduled
 gravity updates go through it too.
 
 **Acceptance criteria:**
-- [ ] An edit made while a gravity update downloads is still in effect afterwards. This test fails on
+- [x] An edit made while a gravity update downloads is still in effect afterwards. This test fails on
       today's code
-- [ ] An edit that fails to validate or save changes neither SQLite nor the live policy
-- [ ] A new adlist never inherits a removed list's entries, also not after a restart
+- [x] An edit that fails to validate or save changes neither SQLite nor the live policy
+- [x] A new adlist never inherits a removed list's entries, also not after a restart
 
 **Verification:**
-- [ ] Unit tests for `apply(state, edit)`: every edit, and every refusal
-- [ ] E2E: a steady query load across 100 edits gets every answer
+- [x] Unit tests for `apply(state, edit)`: every edit, and every refusal
+- [x] E2E: a steady query load across 100 edits gets every answer
 
 **Dependencies:** M5.1
 

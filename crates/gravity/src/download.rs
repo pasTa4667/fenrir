@@ -87,6 +87,11 @@ fn valid_url(url: &Url) -> bool {
         && url.password().is_none()
 }
 
+/// Whether `url` may be downloaded: `http(s)://` and no credentials in it.
+pub fn is_list_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|url| valid_url(&url))
+}
+
 impl Downloader {
     /// Bound bodies to `limit` (1..=64 MiB); use ADR-006's hybrid/classical AWS-LC provider.
     pub fn new(limit: usize) -> Result<Self, Error> {

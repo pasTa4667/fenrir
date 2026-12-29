@@ -1,7 +1,8 @@
-//! Typed managed rows; policy validates DNS/network semantics before publication.
+//! Typed managed rows, also the API's JSON types; policy validates DNS/network semantics before
+//! publication.
 
 /// One group; IDs 0–62 map to bits in membership masks.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Group {
     /// Stable group bit.
@@ -12,7 +13,7 @@ pub struct Group {
     pub enabled: bool,
 }
 /// One persistent adlist, with the same stable ID as gravity.bin.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Adlist {
     /// ID in 0..1024.
@@ -27,7 +28,7 @@ pub struct Adlist {
     pub enabled: bool,
 }
 /// Socket-source network assigned to groups.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Client {
     /// Exact IP or CIDR.
@@ -36,7 +37,7 @@ pub struct Client {
     pub groups: u64,
 }
 /// One ordered manual rule.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Domain {
     /// Stable ID, also list order.
@@ -49,7 +50,7 @@ pub struct Domain {
     pub groups: u64,
 }
 /// Local DNS record.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalRecord {
     /// Stable ID.
@@ -64,7 +65,7 @@ pub struct LocalRecord {
     pub ttl: u32,
 }
 /// Conditional-forwarding zone (reverse zones use their DNS suffix).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Route {
     /// Stable non-default route ID (1..=255).
@@ -75,7 +76,7 @@ pub struct Route {
     pub servers: String,
 }
 /// Transactionally replaced managed state, loaded before building a policy snapshot.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Managed {
     /// Group definitions, including ID 0.

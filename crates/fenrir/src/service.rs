@@ -1,5 +1,5 @@
 //! Production lifecycle: persistent state, scheduled gravity and acknowledged final history.
-use crate::{Config, Daemon, managed_policy, open_managed, update_gravity};
+use crate::{Config, Daemon, Manager, managed_policy, open_managed, update_gravity};
 use anyhow::Context;
 use arc_swap::ArcSwap;
 use fenrir_blocklist::{Blocklist, OpenError};
@@ -9,8 +9,11 @@ use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{
     runtime::{Builder, LocalOptions},
     signal::unix::{SignalKind, signal},
-    sync::oneshot,
+    sync::{mpsc, oneshot},
 };
+
+/// API requests waiting for the manager; beyond it the API answers 503 (SPEC-api §7).
+const REQUEST_QUEUE: usize = 16;
 
 /// Own the data-directory lock/writer before starting the runtime; report final flush errors.
 pub fn serve(config: Config) -> anyhow::Result<()> {
@@ -41,11 +44,14 @@ async fn run_services(
     let map = tokio::task::spawn_blocking(move || Blocklist::open(&path)).await?;
     let gravity = match map {
         Ok(map) => Arc::new(map),
-        Err(OpenError::NotFound) => update_gravity(config.clone(), state.clone(), None).await?,
+        Err(OpenError::NotFound) => {
+            let lists = state.adlists.iter().filter(|l| l.enabled).cloned();
+            update_gravity(config.storage.data_dir.clone(), lists.collect()).await?
+        }
         Err(error) => return Err(error.into()),
     };
-    let (c, s) = (config.clone(), state.clone());
-    let snapshot = tokio::task::spawn_blocking(move || managed_policy(&c, &s, gravity)).await??;
+    let (c, s, g) = (config.clone(), state.clone(), gravity.clone());
+    let snapshot = tokio::task::spawn_blocking(move || managed_policy(&c, &s, g)).await??;
     let policy = Arc::new(ArcSwap::from_pointee(snapshot));
     let maintenance = &config.maintenance;
     let (sink, log) = Log::new(Limits {
@@ -60,27 +66,17 @@ async fn run_services(
         let _ = dns_rx.await;
     }));
     let logger = tokio::task::spawn_local(log.run(
-        writer,
+        writer.clone(),
         Duration::from_secs(maintenance.flush_interval_secs),
         Duration::from_secs(u64::from(maintenance.retention_days) * 86400),
         async {
             let _ = log_rx.await;
         },
     ));
-    let updates = async {
-        loop {
-            tokio::time::sleep(Duration::from_secs(
-                config.maintenance.gravity_interval_secs,
-            ))
-            .await;
-            if let Err(error) =
-                update_gravity(config.clone(), state.clone(), Some(policy.clone())).await
-            {
-                tracing::warn!(%error,"gravity update failed; keeping active policy");
-            }
-        }
-    };
-    let unexpected = tokio::select! {_=shutdown=>false,_=updates=>true,_=&mut dns=>true};
+    let (_requests, inbox) = mpsc::channel(REQUEST_QUEUE);
+    let manager = Manager::new(config.clone(), state, gravity, policy, writer);
+    let unexpected =
+        tokio::select! {_=shutdown=>false,()=manager.run(inbox)=>true,_=&mut dns=>true};
     let _ = dns_tx.send(());
     if !unexpected {
         (&mut dns).await?;

@@ -1,11 +1,10 @@
-//! Serialized gravity updates: async HTTP, off-runtime files/builds, complete snapshot swap.
+//! One gravity update: async HTTP, off-runtime files and builds. The manager serializes updates and
+//! publishes the policy (SPEC-daemon §13).
 use crate::Config;
 use anyhow::{Context, ensure};
-use arc_swap::ArcSwap;
 use fenrir_blocklist::Blocklist;
 use fenrir_gravity::{Cached, Downloader, MAX_SOURCE_BYTES};
-use fenrir_policy::PolicySnapshot;
-use fenrir_store::Managed;
+use fenrir_store::Adlist;
 use std::{
     fs,
     hash::{Hash, Hasher},
@@ -29,14 +28,9 @@ impl Drop for Staged {
         }
     }
 }
-/// Prepare/promote one update. Caller owns the directory lock and serializes calls.
-/// Sources retain stable store IDs; failures before publication preserve the live snapshot.
-pub async fn update_gravity(
-    config: Config,
-    state: Managed,
-    policy: Option<Arc<ArcSwap<PolicySnapshot>>>,
-) -> anyhow::Result<Arc<Blocklist>> {
-    let dir = config.storage.data_dir.clone();
+/// Downloads and compiles `lists` into `<dir>/gravity.bin` and maps it. Caller owns the directory
+/// lock and serializes calls. A failure leaves the files as they were.
+pub async fn update_gravity(dir: PathBuf, lists: Vec<Adlist>) -> anyhow::Result<Arc<Blocklist>> {
     let cache_dir = dir.join("lists");
     let path = cache_dir.clone();
     tokio::task::spawn_blocking(move || fs::create_dir_all(path)).await??;
@@ -44,7 +38,7 @@ pub async fn update_gravity(
     let mut sources = Vec::new();
     let mut staged = Staged(Vec::new());
     let mut total = 0usize;
-    for list in state.adlists.iter().filter(|l| l.enabled) {
+    for list in lists {
         let mut hash = std::hash::DefaultHasher::new();
         list.source.hash(&mut hash);
         let path = cache_dir.join(format!("{}-{:016x}.cache", list.id, hash.finish()));
@@ -88,14 +82,10 @@ pub async fn update_gravity(
         })
         .await??;
         staged.0.push(stage);
-        sources.push((list.clone(), body.body));
+        sources.push((list, body.body));
     }
     let candidate = fenrir_gravity::compile(sources, dir.clone()).await?;
     let mapped = candidate.blocklist();
-    let mapped0 = mapped.clone();
-    let snapshot =
-        tokio::task::spawn_blocking(move || crate::managed_policy(&config, &state, mapped0))
-            .await??;
     tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
         for stage in &staged.0 {
             fs::rename(stage, stage.with_extension("cache"))?;
@@ -104,19 +94,18 @@ pub async fn update_gravity(
         Ok(())
     })
     .await??;
-    if let Some(policy) = policy {
-        policy.store(Arc::new(snapshot));
-    }
     Ok(mapped)
 }
 /// Offline update: acquires the same exclusive directory lock as serve.
 pub fn gravity_update(config: Config) -> anyhow::Result<()> {
     let startup = crate::open_managed(&config)?;
+    let lists = startup.state.adlists.into_iter().filter(|l| l.enabled);
+    let update = update_gravity(config.storage.data_dir, lists.collect());
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .max_blocking_threads(2)
         .build()?;
-    let result = runtime.block_on(update_gravity(config, startup.state, None));
+    let result = runtime.block_on(update);
     startup.writer.shutdown()?;
     result.map(|_| ())
 }

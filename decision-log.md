@@ -169,3 +169,4 @@ recommendations. Nothing is pushed; checkpoint reviews are left for Felix.
 | # | Task | Decision | Why / where |
 |---|---|---|---|
 | 107 | Gate G7 | Recommendations taken: never fall back to plaintext (G7-1), the config syntax (G7-3), a `Tls` error variant (G7-5) and **DoH only, no DoT** (G7-6). M7.3, M7.4 and the `tls://` half of M7.5 are dropped, so `tokio-rustls` isn't needed. The default upstream (G7-2) is decided after M7.8. | plan §14.2 |
+| 108 | M5.2 | `apply` compares the state before and after to answer "changed", so no edit needs its own bookkeeping. Seeded rules and clients are matched in any spelling, because the seed file isn't normalized. A `SetGroup` without an ID finds the group by name, so repeating `group add` is harmless. | crates/fenrir/src/edit.rs |

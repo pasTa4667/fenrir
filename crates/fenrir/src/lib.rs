@@ -10,7 +10,10 @@
 mod blocking;
 pub mod config;
 mod daemon;
+mod edit;
+mod manager;
 mod service;
+pub use manager::Manager;
 pub use service::serve;
 mod gravity;
 mod lists;
