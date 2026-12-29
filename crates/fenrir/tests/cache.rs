@@ -31,7 +31,7 @@ async fn start(upstream: SocketAddr, cache_size: usize) -> UdpSocket {
         "#
     ))
     .unwrap();
-    let daemon = common::bind(&config).unwrap();
+    let daemon = common::bind(&config).await.unwrap();
     let addr = daemon.udp_addrs()[0];
     tokio::task::spawn_local(daemon.run());
     let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();

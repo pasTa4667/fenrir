@@ -167,7 +167,7 @@ local/cache/resolution, pass selected RouteId to the resolver, bypass cache for 
 routes, and re-inspect raw cached CNAME chains under the current client's policy.
 Coalescing identity is (QueryKey, RouteId), including across policy swaps.
 
-Production uses Daemon::bind_managed with the real sink. Daemon::bind/build_policy remain
-explicit hermetic/legacy embedding helpers; they do not initialize production persistence.
+`Daemon::bind` takes the policy, the sink and the resolver table. Tests build them from the same
+functions as production (M5.13; the M2 list loader `build_policy` is gone).
 Local A/AAAA/PTR/CNAME synthesis writes caller buffers without heap allocation. CNAME
 inspection walks at most 16 relevant targets in fixed stack storage, not a heap sidecar.

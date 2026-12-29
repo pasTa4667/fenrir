@@ -12,10 +12,14 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use fenrir::{Config, Daemon, ManagedStartup, Manager, build_policy, open_managed};
+use arc_swap::ArcSwap;
+use fenrir::{
+    Config, Daemon, ManagedStartup, Manager, Resolver, managed_policy, open_managed, update_gravity,
+};
 use fenrir_api::{Edit, Error, Reply, Request, Status};
 use fenrir_pipeline::NoopSink;
 use fenrir_query_log::{Limits, Log, Read};
@@ -36,14 +40,26 @@ pub fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// Compiles the policy into a temporary data dir (unless the config sets one) and binds.
-pub fn bind(config: &Config) -> anyhow::Result<Daemon> {
+/// The config's lists and rules, compiled like on a first start, on a daemon without a manager.
+/// Uses a temporary data dir unless the config sets one.
+pub async fn bind(config: &Config) -> anyhow::Result<Daemon<NoopSink>> {
     let mut config = config.clone();
     if config.storage.data_dir == Config::default().storage.data_dir {
         config.storage.data_dir = temp_dir("data");
     }
-    let policy = build_policy(&config)?;
-    Daemon::bind(&config, policy)
+    let opened = config.clone();
+    let state = tokio::task::spawn_blocking(move || -> anyhow::Result<Managed> {
+        let startup = open_managed(&opened)?;
+        startup.writer.shutdown()?;
+        Ok(startup.state)
+    });
+    let state = state.await??;
+    let dir = config.storage.data_dir.clone();
+    let update = update_gravity(dir, state.adlists.clone()).await?;
+    let gravity = update.gravity.unwrap();
+    let policy = ArcSwap::from_pointee(managed_policy(&config, &state, gravity)?);
+    let resolver = Resolver::new(&config.upstream, &state.routes)?;
+    Daemon::bind(&config, Arc::new(policy), NoopSink, resolver)
 }
 
 /// Asks `server` for `name` A over UDP: the first address in the answer, or the RCODE's name.
@@ -165,8 +181,7 @@ impl Live {
         });
         let manager = Manager::new(config.clone(), startup.state.clone(), writer, log).await;
         let manager = manager.unwrap();
-        let daemon =
-            Daemon::bind_managed(&config, manager.policy(), NoopSink, manager.resolver()).unwrap();
+        let daemon = Daemon::bind(&config, manager.policy(), NoopSink, manager.resolver()).unwrap();
         let dns = daemon.udp_addrs()[0];
         let (requests, inbox) = mpsc::channel(16);
         let tasks = [

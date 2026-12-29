@@ -28,7 +28,7 @@ async fn start(upstream: SocketAddr) -> SocketAddr {
         "[server]\nlisten = [\"127.0.0.1:0\"]\n[upstream]\nservers = [\"{upstream}\"]\n[cache]\nsize = 0"
     ))
     .unwrap();
-    let daemon = common::bind(&config).unwrap();
+    let daemon = common::bind(&config).await.unwrap();
     let addr = daemon.tcp_addrs()[0];
     assert_eq!(daemon.udp_addrs()[0], addr, "UDP and TCP share the port");
     tokio::task::spawn_local(daemon.run());

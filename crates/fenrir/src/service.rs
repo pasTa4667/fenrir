@@ -86,7 +86,7 @@ async fn run_services(
         pending: maintenance.query_ring,
         ..Limits::default()
     })?;
-    let daemon = Daemon::bind_managed(&config, manager.policy(), sink.clone(), manager.resolver())?;
+    let daemon = Daemon::bind(&config, manager.policy(), sink.clone(), manager.resolver())?;
     let address = (Ipv4Addr::LOCALHOST, config.api.port);
     let listener = TcpListener::bind(address).await;
     let listener = listener.with_context(|| format!("binding the API to {address:?}"))?;

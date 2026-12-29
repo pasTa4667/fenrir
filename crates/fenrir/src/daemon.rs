@@ -9,7 +9,7 @@ use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
 };
 use fenrir_dns_wire::{NameBuf, QueryKey};
-use fenrir_pipeline::{NoopSink, Pipeline, QueryEventSink};
+use fenrir_pipeline::{Pipeline, QueryEventSink};
 use fenrir_policy::PolicySnapshot;
 use fenrir_store::Route;
 use fenrir_upstream::{
@@ -137,22 +137,15 @@ fn forward(config: &UpstreamConfig) -> Forward {
     ))
 }
 type Handler<S> = Pipeline<Resolver, S>;
-/// Bound DNS service; S is the real query-log sink in production or NoopSink in harnesses.
-pub struct Daemon<S: QueryEventSink = NoopSink> {
+/// Bound DNS service; S is the real query-log sink in production.
+pub struct Daemon<S: QueryEventSink> {
     udp: Vec<UdpListener<Handler<S>>>,
     tcp: Vec<TcpListener<Handler<S>>>,
     server: Server<Handler<S>>,
 }
-impl Daemon<NoopSink> {
-    /// Bind an already built policy with no persistence (hermetic embedding/tests).
-    pub fn bind(config: &Config, policy: Arc<ArcSwap<PolicySnapshot>>) -> anyhow::Result<Self> {
-        let resolver = Resolver::new(&config.upstream, &[])?;
-        Self::bind_managed(config, policy, NoopSink, resolver)
-    }
-}
 impl<S: QueryEventSink + 'static> Daemon<S> {
     /// Wire the resolver table, real event sink, cache and rate limiter before serving.
-    pub fn bind_managed(
+    pub fn bind(
         config: &Config,
         policy: Arc<ArcSwap<PolicySnapshot>>,
         sink: S,

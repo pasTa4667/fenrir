@@ -106,7 +106,7 @@ async fn grouped_clients_local_records_routes_and_cname_cache_are_isolated() -> 
     builder.add("ads.test", EntryKind::Exact, AdlistId(7))?;
     let gravity = Arc::new(Blocklist::from_bytes(builder.build()?)?);
     let policy = Arc::new(ArcSwap::from_pointee(managed_policy(&c, &state, gravity)?));
-    let daemon = Daemon::bind_managed(
+    let daemon = Daemon::bind(
         &c,
         policy,
         NoopSink,

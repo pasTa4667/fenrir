@@ -14,7 +14,7 @@ use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::time::Duration;
 
-use fenrir::{Config, build_policy};
+use fenrir::{Config, open_managed};
 use fenrir_testkit::{FakeUpstream, QueryBuilder};
 use hickory_proto::op::{Message, ResponseCode};
 use hickory_proto::rr::RData;
@@ -71,7 +71,7 @@ async fn start(extra: &str) -> Running {
     let upstream = FakeUpstream::start().await;
     let dir = common::temp_dir("blocking");
     let config = Config::from_toml(&config_text(&dir, upstream.addr(), extra)).unwrap();
-    let daemon = common::bind(&config).unwrap();
+    let daemon = common::bind(&config).await.unwrap();
     assert!(dir.join("data/gravity.bin").exists());
     let (udp_addr, tcp) = (daemon.udp_addrs()[0], daemon.tcp_addrs()[0]);
     tokio::task::spawn_local(daemon.run());
@@ -241,18 +241,11 @@ async fn the_mode_and_switches_come_from_the_config() {
 }
 
 #[test]
-fn startup_fails_on_a_missing_list_or_a_bad_entry() {
-    let dir = common::temp_dir("missing");
+fn a_bad_rule_in_the_config_stops_the_first_start() {
+    let dir = common::temp_dir("bad-rule");
     let upstream: SocketAddr = "127.0.0.1:53".parse().unwrap();
     let mut config = Config::from_toml(&config_text(&dir, upstream, "")).unwrap();
-    config.blocking.adlists[0].path = dir.join("nope.txt");
-    let e = format!("{:#}", build_policy(&config).unwrap_err());
-    assert!(e.contains("nope.txt"), "{e}");
-    let mut config = Config::from_toml(&config_text(&dir, upstream, "")).unwrap();
     config.blocking.deny_regex.push(r"(a)\1".into());
-    let e = format!("{:#}", build_policy(&config).unwrap_err());
-    assert!(
-        e.contains("blocking.deny_regex") && e.contains("back-reference"),
-        "{e}"
-    );
+    let e = open_managed(&config).err().unwrap();
+    assert!(format!("{e:#}").contains("back-reference"), "{e:#}");
 }

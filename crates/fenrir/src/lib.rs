@@ -16,11 +16,9 @@ mod service;
 pub use manager::Manager;
 pub use service::serve;
 mod gravity;
-mod lists;
 mod managed;
 pub use gravity::{Update, update_gravity};
 pub use managed::{ManagedStartup, managed_policy, open_managed};
 
-pub use blocking::build_policy;
 pub use config::Config;
 pub use daemon::{Daemon, Resolver, UpstreamTransport};

@@ -271,7 +271,8 @@ block adlist `lists/dev-block.txt` (`deploy/lists/dev-block.txt`).
 
 - Config types: `StorageConfig`, `BlockingConfig`, `BlockingModeConfig`, `EdeConfig`,
   `SpecialConfig`, `AdlistConfig`, `AdlistKind` (`crates/fenrir/src/config.rs`).
-- `build_policy` lives in `crates/fenrir/src/blocking.rs`, the list parser in `lists.rs`.
+- `build_policy` and its list parser were M2's stand-in for gravity. Only tests used them after M4,
+  so M5.13 removed them.
   Its log line: `gravity loaded entries=… adlists=… invalid=… gravity_bytes=… build_ms=…
   enabled=…`.
 - The M1 end-to-end tests bind through `tests/common::bind`, which compiles the policy into

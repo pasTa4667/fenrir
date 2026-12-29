@@ -34,7 +34,7 @@ async fn start(upstream: SocketAddr) -> UdpSocket {
         "#
     ))
     .unwrap();
-    let daemon = common::bind(&config).unwrap();
+    let daemon = common::bind(&config).await.unwrap();
     let addr = daemon.udp_addrs()[0];
     tokio::task::spawn_local(daemon.run());
     let client = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -118,7 +118,7 @@ async fn bind_error_names_the_address() {
     let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     let addr = taken.local_addr().unwrap();
     let config = Config::from_toml(&format!("[server]\nlisten = [\"{addr}\"]")).unwrap();
-    let e = common::bind(&config).err().expect("bind must fail");
+    let e = common::bind(&config).await.err().expect("bind must fail");
     assert!(format!("{e:#}").contains(&addr.to_string()), "{e:#}");
 }
 
