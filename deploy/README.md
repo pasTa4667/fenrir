@@ -14,7 +14,11 @@ For Debian or Raspberry Pi OS (64-bit) with systemd. Commands run on the Pi unle
 2. **Put the files in place:**
 
    ```bash
-   sudo apt install -y ca-certificates
+   sudo apt install -y ca-certificates   # to check the upstream's certificate
+   # A time server by IP address, see below. If your router is one, use its address.
+   sudo mkdir -p /etc/systemd/timesyncd.conf.d
+   printf '[Time]\nNTP=162.159.200.1\n' | sudo tee /etc/systemd/timesyncd.conf.d/fenrir.conf
+   sudo systemctl restart systemd-timesyncd
    sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin fenrir
    sudo install -m 755 fenrir /usr/local/bin/fenrir
    sudo install -D -m 644 fenrir.toml /etc/fenrir/fenrir.toml
@@ -22,6 +26,9 @@ For Debian or Raspberry Pi OS (64-bit) with systemd. Commands run on the Pi unle
    sudo systemctl daemon-reload
    sudo systemctl enable --now fenrir
    ```
+
+   A Pi has no clock that runs while it's off. With a wrong time, encrypted DNS fails, and without DNS a
+   time server's *name* can't be found. An address breaks that circle (this one is Cloudflare's).
 
 3. **Check it:** `sudo fenrir status`. If it isn't running, `journalctl -u fenrir` says why. "Address in
    use" means that another DNS server has port 53, often `systemd-resolved` or `dnsmasq`
@@ -58,34 +65,14 @@ fenrir check-config
 sudo systemctl reload fenrir     # [upstream] and [blocking]; restart for the rest
 ```
 
-## Encrypt the upstream
+## The encrypted upstream
 
-By default Fenrir asks Quad9 in plaintext, which the internet provider can read and change. To use DNS
-over HTTPS instead, set in `/etc/fenrir/fenrir.toml`:
+Fenrir asks Quad9 over an encrypted connection (DNS over HTTPS). It never falls back to plaintext: if the
+connection fails, names don't resolve, and `sudo fenrir status` says why.
 
-```toml
-[upstream]
-servers = [
-    "https://dns.quad9.net/dns-query#9.9.9.9",
-    "https://dns.quad9.net/dns-query#149.112.112.112",
-]
-```
-
-Reload, and check with `sudo fenrir status`: it shows the encrypted servers and, if they fail, why.
-Fenrir never falls back to plaintext. If the connection fails, names don't resolve.
-
-**Set the time server by IP address first.** A Pi has no clock that runs while it's off. If its time is far
-off, certificates look invalid, so names don't resolve, so the time server isn't found either. An address
-breaks that circle. Use your router's, if it's a time server (a FRITZ!Box can be), or Cloudflare's:
-
-```bash
-sudo mkdir -p /etc/systemd/timesyncd.conf.d
-printf '[Time]\nNTP=192.168.178.1 162.159.200.1\n' | sudo tee /etc/systemd/timesyncd.conf.d/fenrir.conf
-sudo systemctl restart systemd-timesyncd
-```
-
-"Check this machine's clock" in `fenrir status` means that the time is still wrong. Once it's right,
-Fenrir recovers by itself.
+- **"Check this machine's clock":** the time is wrong, so certificates look invalid. That's what the time
+  server in step 2 is for. Once the time is right, Fenrir recovers by itself.
+- **Another resolver, or plaintext:** set `servers` in `/etc/fenrir/fenrir.toml`, which has examples.
 
 ## Upgrade
 

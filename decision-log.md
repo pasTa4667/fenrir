@@ -197,3 +197,9 @@ recommendations. Nothing is pushed; checkpoint reviews are left for Felix.
 | 133 | M7.9 | The unit sets `StartLimitIntervalSec=0`. The run without certificates showed that systemd would otherwise give up after five quick failures, for example when the Pi's own address isn't there yet at boot. | deploy/fenrir.service |
 | 134 | M7.9 | **"Boot with a wrong clock" isn't verified on the VM,** because it shares the Mac's clock. Its box in `todo.md` stays open for the Pi. | bench/results/2026-12-29-M7.md |
 | 135 | M7.10 | **G7-2 stays open for Felix: the default upstream is still plaintext Quad9.** The plan reserves this decision for him. DoH costs about 100 ms once per connection and nothing after that. Against it: a Pi with a wrong clock, or without `ca-certificates`, would have no DNS out of the box. | plan §14.2, bench/results/2026-12-29-M7.md |
+
+After the run:
+
+| # | Task | Decision | Why / where |
+|---|---|---|---|
+| 136 | Gate G7-2 | **Felix: DoH is the default upstream**, and the commits may be pushed. The default keeps Quad9's three addresses, now over DoH. The install guide sets the time server by IP address as part of the installation, because a fresh Pi now depends on it. This replaces #135 and changes D2. | SPEC §13 D2, ADR-010, deploy/README.md |

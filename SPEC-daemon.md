@@ -45,7 +45,7 @@ max_udp_payload = 1232               # M1.16, 512..=4096
 extra_networks = []                  # M1.21, CIDR strings, e.g. "10.8.0.0/24"
 
 [upstream]
-servers = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"]  # D2; "ip" or "ip:port", default port 53
+servers = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"]  # M1; since M7 the default is these over DoH (§14)
 attempt_timeout_ms = 1000
 total_deadline_ms = 4000
 max_outstanding = 256
@@ -414,6 +414,7 @@ as soon as shutdown begins.
   the conditional route if one matches, else the default upstreams. It asks for A and AAAA. It skips the
   policy, so Fenrir's own rules can't block a list's host. Local records and `/etc/hosts` aren't used:
   for a list in the LAN, write its IP address or add a route.
-- **The default upstream is still Quad9 in plaintext** (D2). Whether to encrypt by default is open (G7-2).
+- **Default:** Quad9's three addresses over DoH, `"https://dns.quad9.net/dns-query#9.9.9.9"` and so on
+  (D2, G7-2). Plaintext only when it's configured.
 - **Status** shows each upstream as written in the config, its last error, and "not encrypted" for a
   plaintext default upstream.

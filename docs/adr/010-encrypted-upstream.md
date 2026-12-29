@@ -18,6 +18,7 @@ DNS over HTTPS (DoH) both fix that.
 3. **The upstream's IP is part of the config:** `https://dns.quad9.net/dns-query#9.9.9.9`.
 4. **The system's certificates decide** whom to trust. No setting turns the check off.
 5. **Adlist downloads look up their hosts through the same upstreams,** not through the system.
+6. **DoH to Quad9 is the default** (Felix, G7-2). Plaintext has to be configured.
 
 ## Alternatives
 
@@ -33,4 +34,5 @@ DNS over HTTPS (DoH) both fix that.
 - A network that blocks the resolver's port 443 has no DNS until the config changes.
 - A clock that is far off breaks DNS until it's fixed. The time server must be configured by IP.
 - A minimal Linux needs the package `ca-certificates`.
+- The last two also concern a fresh install, because DoH is the default. The install guide covers both.
 - Conditional routes stay plaintext. They go to the router, inside the LAN.

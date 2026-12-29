@@ -2737,7 +2737,7 @@ query, read one reply. Includes the TLS test server in `testkit`.
 **Estimated scope:** M
 
 ### - [x] Checkpoint AA: DoH, no leaks
-- [ ] Gate passes. Felix decides G7-2 (encrypted by default?). If yes, change the default, SPEC D2
+- [x] Gate passes. **Felix decided G7-2: yes** (decision-log #136). Was: Felix decides G7-2 (encrypted by default?). If yes, change the default, SPEC D2
       and the example config together
 - [ ] Felix reviews → push
 

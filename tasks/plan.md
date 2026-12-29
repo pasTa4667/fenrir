@@ -9,8 +9,8 @@
 > M4 is pushed (`c94b950`) and hosted CI is green on it.
 > **M5 (§13) and M7 (§14, DoH only) are done** in the autonomous run of 2026-12-29, except for the
 > wrong-clock boot, which needs a real Pi. Results: `bench/results/2026-12-29-M5.md` and `-M7.md`;
-> decisions: `decision-log.md` #107–#135. Nothing is pushed yet, and **G7-2 (encrypted by default?) is
-> open for Felix.** M6 (DHCP) is skipped for now; M8 and M9 are not planned yet.
+> decisions: `decision-log.md` #107–#135. **G7-2: DoH is the default** (Felix, #136).
+> M6 (DHCP) is skipped for now; M8 and M9 are not planned yet.
 > **M2 done**: implemented in the autonomous run of 2026-12-17, checkpoints G–J approved by
 > Felix and pushed 2026-12-18; every decision taken on the way is in [`decision-log.md`](../decision-log.md).
 > Source: [`SPEC.md`](../SPEC.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), ADR-005/007/008.

@@ -30,7 +30,7 @@ involved, with RFC references.
 | Feature | What it does | Modules | Milestone |
 |---|---|---|---|
 | DNS server (UDP + TCP) | Answers DNS questions from LAN devices on port 53 | dns-server | M1 |
-| Forwarding | Passes questions it can't answer itself to upstream resolvers. Default: Quad9 (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`) | upstream | M1 |
+| Forwarding | Passes questions it can't answer itself to upstream resolvers. Default: Quad9 (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`), over DoH since M7 | upstream | M1 |
 | Blocking ("gravity") | Downloads blocklists and answers blocked domains with `0.0.0.0` / `::`, so ads never load | blocklist, gravity, policy | M2/M4 |
 | Allow/deny lists (exact + regex) | Manual overrides. Allow always wins | policy | M2/M4 |
 | Cache | Keeps answers for their TTL, so repeat lookups are answered locally in microseconds | cache | M3 |
@@ -574,7 +574,7 @@ they are measured over USB Ethernet instead, and the report says so.
 | # | Decision | Applies in |
 |---|---|---|
 | D1 | **Done 2026-12-17.** Pi-hole FTL v6.9 checked: the decision order, ABP entries (subdomain match), the blocking modes, special domains, the rate-limit response (REFUSED) and the regex dialect. Findings are in [`docs/research/D1-ftl-v6.md`](docs/research/D1-ftl-v6.md), applied in §1.2, and carried into `SPEC-policy.md` | before M2 |
-| D2 | Default upstream: **Quad9** (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`) | M1 |
+| D2 | Default upstream: **Quad9** (`9.9.9.9`, `149.112.112.112`, `2620:fe::fe`), **encrypted with DoH** since M7 (Felix, G7-2). Plaintext only when configured | M1, M7 |
 | D3 | Query history is kept for **30 days** (configurable) | M4 |
 | D4 | API uses **plain HTTP** with a token, no TLS. Since M5.1 it's reachable only from the same machine, with no password login (§10, ADR-009) | M5 |
 | D5 | **CI: GitHub Actions** runs fmt / clippy / test on Linux + macOS. Remote: `origin` = `https://github.com/pasTa4667/fenrir.git`. Commit identity: `pasTa4667 <langbeinfelix8@gmail.com>` (repo-local git config). **Push after each checkpoint** in `tasks/plan.md`, not after every commit | M1 |

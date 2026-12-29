@@ -312,7 +312,7 @@ impl Default for ServerConfig {
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, default)]
 pub struct UpstreamConfig {
-    /// Upstream resolvers, in order. Default: Quad9 (D2).
+    /// Upstream resolvers, in order. Default: Quad9 over DoH (D2).
     pub servers: Vec<UpstreamServer>,
     /// One attempt's timeout.
     pub attempt_timeout_ms: u64,
@@ -332,7 +332,10 @@ impl Default for UpstreamConfig {
             servers: quad9
                 .iter()
                 .filter_map(|s| s.parse().ok())
-                .map(UpstreamServer::Plain)
+                .map(|ip| UpstreamServer::Doh {
+                    url: "https://dns.quad9.net/dns-query".to_owned(),
+                    ip,
+                })
                 .collect(),
             attempt_timeout_ms: 1_000,
             total_deadline_ms: 4_000,
@@ -588,7 +591,11 @@ mod tests {
         let servers: Vec<String> = c.upstream.servers.iter().map(|s| s.to_string()).collect();
         assert_eq!(
             servers,
-            ["9.9.9.9:53", "149.112.112.112:53", "[2620:fe::fe]:53"]
+            [
+                "https://dns.quad9.net/dns-query#9.9.9.9",
+                "https://dns.quad9.net/dns-query#149.112.112.112",
+                "https://dns.quad9.net/dns-query#2620:fe::fe",
+            ]
         );
         assert_eq!(c.upstream.attempt_timeout(), Duration::from_secs(1));
         assert_eq!(c.upstream.total_deadline(), Duration::from_secs(4));

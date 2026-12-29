@@ -1,4 +1,4 @@
-# Development config: an unprivileged loopback port, Quad9 upstream (SPEC-daemon §3, D2).
+# Development config: an unprivileged loopback port, Quad9 over DoH as upstream (the default, D2).
 #   cargo run -p fenrir -- serve --config deploy/fenrir.dev.toml
 #   dig @127.0.0.1 -p 1053 example.com A
 #   dig @127.0.0.1 -p 1053 doubleclick.net A      # blocked: 0.0.0.0, EDE 15 (gravity)
@@ -7,9 +7,6 @@
 
 [server]
 listen = ["127.0.0.1:1053"]
-
-[upstream]
-servers = ["9.9.9.9", "149.112.112.112", "2620:fe::fe"]
 
 [storage]
 data_dir = "../target/fenrir-dev"
