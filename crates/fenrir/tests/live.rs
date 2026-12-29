@@ -207,7 +207,8 @@ async fn only_one_history_search_runs_at_a_time() {
     let (first, second) = tokio::join!(search(), search());
     assert!(first.unwrap().complete);
     assert_eq!(second.unwrap_err().status, 503);
-    assert!(search().await.is_ok());
+    // The slot is free a moment after the answer.
+    eventually("another search runs", async || search().await.is_ok()).await;
     live.stop().await;
 }
 
