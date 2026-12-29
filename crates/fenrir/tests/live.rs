@@ -9,6 +9,7 @@ use common::{
     temp_dir,
 };
 use fenrir_api::{Blocking, Edit, HistoryQuery, Request};
+use fenrir_store::HistoryRow;
 use fenrir_testkit::FakeUpstream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -202,8 +203,27 @@ async fn routes_change_under_load_without_a_failed_query() {
 #[tokio::test(flavor = "local")]
 async fn only_one_history_search_runs_at_a_time() {
     let live = Live::start(temp_dir("live-search")).await;
-    let search = || live.call(|reply| Request::History(HistoryQuery::default(), reply));
-    // Both are in the queue before the first one can finish.
+    // Enough rows without a match that a search takes a while.
+    let row = |at_ms| HistoryRow {
+        at_ms,
+        client: "192.0.2.1".into(),
+        domain: "a.test".into(),
+        qtype: 1,
+        status: 0,
+        rcode: 0,
+        upstream: None,
+        duration_us: 1,
+        protocol: 0,
+    };
+    let rows = (0..50_000).map(row).collect();
+    let written = live.startup.writer.handle().history(rows, 0).unwrap();
+    written.await.unwrap().unwrap();
+    let query = HistoryQuery {
+        since: Some(0),
+        domain: Some("nowhere".into()),
+        ..HistoryQuery::default()
+    };
+    let search = || live.call(|reply| Request::History(query.clone(), reply));
     let (first, second) = tokio::join!(search(), search());
     assert!(first.unwrap().complete);
     assert_eq!(second.unwrap_err().status, 503);
