@@ -2698,12 +2698,13 @@ query, read one reply. Includes the TLS test server in `testkit`.
 **Description:** Configure DoH, and show which protocol each upstream uses.
 
 **Acceptance criteria:**
-- [x] The `https://` form from G7-3 works at startup and through SIGHUP. DoT and DoH upstreams can
-      be mixed
+- [x] The `https://` form from G7-3 works at startup and through SIGHUP. (Mixing it with DoT
+      went away with DoT.) Mixing it with plaintext is refused, from M7.5
 - [x] `fenrir status` shows the protocol per upstream and warns when the default upstream is plaintext
 
 **Verification:**
-- [x] E2E: failover from a dead DoT upstream to a DoH one, and back
+- [x] E2E: failover from a dead DoH upstream to another one, and back; a bad certificate gives
+      SERVFAIL and nothing in plaintext (from M7.5)
 - [x] Manual, opt-in internet: DoH to Quad9 uses HTTP/2
 
 **Dependencies:** M7.5, M7.6
@@ -2726,7 +2727,7 @@ query, read one reply. Includes the TLS test server in `testkit`.
 
 **Verification:**
 - [x] E2E: a list host that only the fake encrypted upstream can resolve downloads correctly
-- [x] Test with an injected clock: failure, then recovery
+- [x] Test: failure, then recovery, with a certificate that isn't valid yet in place of a wrong clock
 
 **Dependencies:** M7.7
 
@@ -2768,7 +2769,7 @@ internet (Quad9).**
 **Description:** Record what encryption costs and close the milestone.
 
 **Acceptance criteria:**
-- [x] Latency of plaintext, DoT and DoH to Quad9 is recorded for a new and a reused connection,
+- [x] Latency of plaintext and DoH to Quad9 is recorded for a new and a reused connection,
       plus memory and binary size
 - [x] Gate passes on macOS and Linux, the static ARM64 build runs, each fuzz target runs 10 minutes
       clean, and the docs match the code
