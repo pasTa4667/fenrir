@@ -18,6 +18,7 @@ use std::time::Duration;
 use fenrir::{Config, Daemon, ManagedStartup, Manager, build_policy, open_managed};
 use fenrir_api::{Edit, Error, Reply, Request, Status};
 use fenrir_pipeline::NoopSink;
+use fenrir_query_log::{Limits, Log, Read};
 use fenrir_store::Managed;
 use fenrir_testkit::{FakeUpstream, QueryBuilder};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -154,7 +155,15 @@ impl Live {
         let startup = startup.await.unwrap().unwrap();
 
         let writer = startup.writer.handle();
-        let manager = Manager::new(config.clone(), startup.state.clone(), writer).await;
+        // No query log here, only what `status` reads from it.
+        let (log, mut reads) = mpsc::channel::<Read>(16);
+        tokio::task::spawn_local(async move {
+            let (_sink, log) = Log::new(Limits::default()).unwrap();
+            while let Some(read) = reads.recv().await {
+                read(&log);
+            }
+        });
+        let manager = Manager::new(config.clone(), startup.state.clone(), writer, log).await;
         let manager = manager.unwrap();
         let daemon =
             Daemon::bind_managed(&config, manager.policy(), NoopSink, manager.resolver()).unwrap();

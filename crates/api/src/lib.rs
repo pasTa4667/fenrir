@@ -9,5 +9,5 @@ mod types;
 pub use server::serve;
 pub use types::{
     Blocking, Edit, Error, Explanation, Gravity, ListResult, Outcome, Question, Reply, Request,
-    Status,
+    STATUSES, Status, Top, Upstream,
 };

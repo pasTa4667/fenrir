@@ -9,7 +9,7 @@ use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use fenrir::Config;
 use fenrir::config::UpstreamAddr;
-use fenrir_api::{Edit, Explanation, ListResult, Outcome, Status};
+use fenrir_api::{Edit, Explanation, ListResult, Outcome, STATUSES, Status};
 use fenrir_store::Managed;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -458,11 +458,12 @@ fn group_names(state: &Managed, mask: u64) -> String {
 
 fn status(s: Status) -> String {
     let blocking = if s.blocking.enabled { "on" } else { "off" };
-    let gravity = match s.gravity.running {
-        true => "updating now",
-        false => "idle",
+    let updating = if s.gravity.running {
+        ", updating now"
+    } else {
+        ""
     };
-    let mut text = table([
+    let mut rows = vec![
         [
             "Fenrir".into(),
             format!("{}, up {}", s.version, age(s.uptime_secs)),
@@ -470,11 +471,33 @@ fn status(s: Status) -> String {
         ["Blocking".into(), blocking.into()],
         [
             "Gravity".into(),
-            format!("{} names, {gravity}", s.gravity.entries),
+            format!("{} names{updating}", s.gravity.entries),
         ],
-    ]);
+    ];
+    for upstream in s.upstreams {
+        let rtt = upstream.rtt_ms.map(|ms| format!(", {ms} ms"));
+        let failing = if upstream.healthy { "" } else { ", failing" };
+        let text = upstream.address + &rtt.unwrap_or_default() + failing;
+        rows.push(["Upstream".into(), text]);
+    }
+    let total: u64 = s.queries.iter().sum();
+    rows.push(["Queries".into(), total.to_string()]);
+    let counts = STATUSES.iter().zip(s.queries).filter(|(_, n)| *n > 0);
+    rows.extend(counts.map(|(name, n)| [format!("  {name}"), n.to_string()]));
+    if s.log_dropped > 0 {
+        rows.push(["Not logged".into(), s.log_dropped.to_string()]);
+    }
+    let mut text = table(rows);
     if s.gravity.run > 0 {
         text += &format!("\n\nLast gravity update\n{}", lists(&s.gravity));
+    }
+    for (title, top) in [
+        ("Top names", s.top_domains),
+        ("Top blocked names", s.top_blocked),
+        ("Top clients", s.top_clients),
+    ] {
+        let top = table(top.into_iter().map(|t| [t.name, t.count.to_string()]));
+        text += &format!("\n\n{title} (estimates)\n{top}");
     }
     text
 }

@@ -3,6 +3,7 @@ use crate::Config;
 use crate::config::{UpstreamAddr, UpstreamConfig};
 use anyhow::{Context, ensure};
 use arc_swap::ArcSwap;
+use fenrir_api::Upstream;
 use fenrir_cache::Cache;
 use fenrir_dns_server::{
     ClientAcl, Server, ServerOptions, SystemInterfaces, TcpListener, UdpListener,
@@ -69,6 +70,21 @@ impl Resolver {
             (id, config, resolver)
         };
         Ok(wanted.into_iter().map(entry).collect())
+    }
+    /// Every upstream and how it's doing, default ones first.
+    pub(crate) fn status(&self) -> Vec<Upstream> {
+        let table = self.0.borrow();
+        let upstreams = table.iter().flat_map(|(_, config, resolver)| {
+            let health = resolver.inner().health();
+            config.servers.iter().zip(health.collect::<Vec<_>>())
+        });
+        let status =
+            |(server, (rtt, healthy)): (&UpstreamAddr, (Option<Duration>, bool))| Upstream {
+                address: server.0.to_string(),
+                rtt_ms: rtt.map(|rtt| u64::try_from(rtt.as_millis()).unwrap_or(u64::MAX)),
+                healthy,
+            };
+        upstreams.map(status).collect()
     }
     /// Publishes `table`. Queries in flight finish on the resolver they started with.
     pub(crate) fn set(&self, table: Table) {

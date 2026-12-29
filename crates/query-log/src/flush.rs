@@ -5,6 +5,10 @@ use std::{
     future::Future,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use tokio::sync::mpsc;
+
+/// Runs on the collector, between events: how others read its counters and recent events.
+pub type Read = Box<dyn FnOnce(&Log)>;
 
 impl Log {
     async fn flush(
@@ -38,13 +42,14 @@ impl Log {
         }
     }
 
-    /// Consume intake until shutdown/close, then drain and persist or return the final error.
+    /// Consume intake and answer `reads` until shutdown/close, then drain and persist or return the final error.
     /// No filesystem/SQLite call occurs here; store commands execute on its writer thread.
     pub async fn run(
         mut self,
         writer: WriterHandle,
         interval: Duration,
         retention: Duration,
+        mut reads: mpsc::Receiver<Read>,
         shutdown: impl Future<Output = ()>,
     ) -> Result<Stats, Error> {
         if interval.is_zero() {
@@ -59,6 +64,11 @@ impl Log {
             let stop = tokio::select! {
                 _=&mut shutdown=>true,
                 _=sink.notified()=>sink.is_closed(),
+                Some(read)=reads.recv()=>{
+                    self.drain();
+                    read(&self);
+                    false
+                }
                 _=tokio::time::sleep_until(deadline)=>{
                     self.drain();
                     if let Err(error)=self.flush(&writer,retention,&mut retry).await {tracing::warn!(%error,"query history flush failed; retaining bounded retry");}

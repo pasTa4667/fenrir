@@ -77,8 +77,9 @@ async fn run_services(
     token: String,
     shutdown: impl Future<Output = ()>,
 ) -> anyhow::Result<()> {
+    let (log_reads, reads) = mpsc::channel(REQUEST_QUEUE);
     // DNS starts first: a gravity update never holds it up (SPEC-daemon §13.3).
-    let manager = Manager::new(config.clone(), state, writer.clone()).await?;
+    let manager = Manager::new(config.clone(), state, writer.clone(), log_reads).await?;
     let maintenance = &config.maintenance;
     let (sink, log) = Log::new(Limits {
         ring: maintenance.query_ring,
@@ -98,6 +99,7 @@ async fn run_services(
         writer,
         Duration::from_secs(maintenance.flush_interval_secs),
         Duration::from_secs(u64::from(maintenance.retention_days) * 86400),
+        reads,
         async {
             let _ = log_rx.await;
         },

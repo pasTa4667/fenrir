@@ -112,7 +112,7 @@ pub struct Explanation {
 }
 
 /// The overview behind `fenrir status` (SPEC-api §4).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
     /// Fenrir's version.
     pub version: String,
@@ -122,10 +122,57 @@ pub struct Status {
     pub blocking: Blocking,
     /// Blocklists and their last update.
     pub gravity: Gravity,
+    /// Queries since the start, by status code ([`STATUSES`]).
+    pub queries: [u64; 11],
+    /// Most asked names.
+    pub top_domains: Vec<Top>,
+    /// Most blocked names.
+    pub top_blocked: Vec<Top>,
+    /// Clients that ask the most.
+    pub top_clients: Vec<Top>,
+    /// Events the query log lost.
+    pub log_dropped: u64,
+    /// Every upstream, default ones first.
+    pub upstreams: Vec<Upstream>,
+}
+
+/// The query log's status codes in words (SPEC-query-log).
+pub const STATUSES: [&str; 11] = [
+    "forwarded",
+    "cached",
+    "blocked (list)",
+    "blocked (name)",
+    "blocked (regex)",
+    "blocked (special)",
+    "local",
+    "blocked (CNAME)",
+    "not implemented",
+    "refused",
+    "failed",
+];
+
+/// One entry of a top list. The count is an estimate, at most `error` too high.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[allow(missing_docs, reason = "described above")]
+pub struct Top {
+    pub name: String,
+    pub count: u64,
+    pub error: u64,
+}
+
+/// One upstream server.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Upstream {
+    /// As in the config.
+    pub address: String,
+    /// Smoothed round-trip time; `None` before the first answer.
+    pub rtt_ms: Option<u64>,
+    /// `false` while it's skipped after failures.
+    pub healthy: bool,
 }
 
 /// Whether blocking is on.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Blocking {
     /// On or off.

@@ -10,10 +10,13 @@ use std::time::Duration;
 
 use anyhow::Context;
 use arc_swap::ArcSwap;
-use fenrir_api::{Blocking, Edit, Error, Explanation, Gravity, Outcome, Question, Request, Status};
+use fenrir_api::{
+    Blocking, Edit, Error, Explanation, Gravity, Outcome, Question, Request, Status, Top,
+};
 use fenrir_blocklist::{AdlistId, AdlistSet, Blocklist, OpenError};
 use fenrir_dns_wire::NameBuf;
 use fenrir_policy::{BlockReason, Decision, ForwardReason, PolicySnapshot};
+use fenrir_query_log::{HeavyHitters, Log, Read};
 use fenrir_store::{Managed, WriterHandle};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
@@ -36,6 +39,7 @@ pub struct Manager {
     policy: Arc<ArcSwap<PolicySnapshot>>,
     resolver: Resolver,
     writer: WriterHandle,
+    log: mpsc::Sender<Read>,
     /// The running update, if any. Dropping the manager cancels it.
     update: JoinSet<anyhow::Result<Update>>,
     /// The adlists the running update compiles.
@@ -51,7 +55,12 @@ pub struct Manager {
 impl Manager {
     /// Maps the last gravity and builds the first policy. Without a usable gravity it starts with
     /// an empty one and an update at once, so DNS never waits for a download (SPEC-daemon §13.3).
-    pub async fn new(config: Config, state: Managed, writer: WriterHandle) -> anyhow::Result<Self> {
+    pub async fn new(
+        config: Config,
+        state: Managed,
+        writer: WriterHandle,
+        log: mpsc::Sender<Read>,
+    ) -> anyhow::Result<Self> {
         let path = config.storage.data_dir.join("gravity.bin");
         let opened = tokio::task::spawn_blocking(move || Blocklist::open(&path)).await?;
         let now = Instant::now();
@@ -76,6 +85,7 @@ impl Manager {
             policy: Arc::new(ArcSwap::new(policy)),
             resolver,
             writer,
+            log,
             update: JoinSet::new(),
             updating: AdlistSet::EMPTY,
             rerun: false,
@@ -113,7 +123,13 @@ impl Manager {
     /// The client may be gone by the time there's an answer; that's fine.
     async fn answer(&mut self, request: Request) {
         match request {
-            Request::Status(reply) => drop(reply.send(Ok(self.status()))),
+            Request::Status(reply) => {
+                let mut status = self.status();
+                self.read_log(move |log| {
+                    count(&mut status, log);
+                    drop(reply.send(Ok(status)));
+                });
+            }
             Request::State(reply) => drop(reply.send(Ok(self.state.clone()))),
             Request::Edit(edit, reply) => drop(reply.send(self.edit(edit).await)),
             Request::Explain(question, reply) => drop(reply.send(self.explain(&question))),
@@ -128,6 +144,13 @@ impl Manager {
         }
     }
 
+    /// Has the query log's task run `read`. If it's too busy, the reply in it is dropped, and the
+    /// API answers 503.
+    fn read_log(&self, read: impl FnOnce(&Log) + 'static) {
+        drop(self.log.try_send(Box::new(read)));
+    }
+
+    /// Everything but the query log's part.
     fn status(&self) -> Status {
         Status {
             version: env!("CARGO_PKG_VERSION").into(),
@@ -141,6 +164,8 @@ impl Manager {
                 running: !self.update.is_empty(),
                 ..self.last.clone()
             },
+            upstreams: self.resolver.status(),
+            ..Status::default()
         }
     }
 
@@ -285,6 +310,25 @@ async fn build(
     let (config, state, gravity) = (config.clone(), state.clone(), gravity.clone());
     let build = move || managed_policy(&config, &state, gravity).map(Arc::new);
     tokio::task::spawn_blocking(build).await?
+}
+
+/// Adds the query log's numbers.
+fn count(status: &mut Status, log: &Log) {
+    fn top<T: Eq + Clone + ToString>(names: &HeavyHitters<T>) -> Vec<Top> {
+        let top = names.top().into_iter().take(10);
+        let entry = |(name, count, error): (T, u64, u64)| Top {
+            name: name.to_string(),
+            count,
+            error,
+        };
+        top.map(entry).collect()
+    }
+    let stats = log.stats();
+    status.queries = stats.statuses;
+    status.top_domains = top(&stats.domains);
+    status.top_blocked = top(&stats.blocked);
+    status.top_clients = top(&stats.clients);
+    status.log_dropped = log.dropped();
 }
 
 fn interval(config: &Config) -> Duration {

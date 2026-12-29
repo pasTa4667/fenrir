@@ -103,10 +103,9 @@ impl Api {
     async fn ask<T>(&self, request: impl FnOnce(Reply<T>) -> Request) -> Result<T, Error> {
         let (reply, answer) = oneshot::channel();
         let sent = self.requests.try_send(request(reply));
-        sent.map_err(|_| Error::new(503, "Fenrir is busy or stopping; try again"))?;
-        answer
-            .await
-            .unwrap_or_else(|_| Err(Error::new(503, "Fenrir is stopping")))
+        let busy = || Error::new(503, "Fenrir is busy or stopping; try again");
+        sent.map_err(|_| busy())?;
+        answer.await.unwrap_or_else(|_| Err(busy()))
     }
 }
 

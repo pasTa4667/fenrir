@@ -5,6 +5,15 @@ pub struct HeavyHitters<T> {
     entries: Vec<(T, u64, u64)>,
     capacity: usize,
 }
+impl<T> Default for HeavyHitters<T> {
+    /// 128 keys.
+    fn default() -> Self {
+        Self {
+            entries: Vec::with_capacity(128),
+            capacity: 128,
+        }
+    }
+}
 impl<T: Eq + Clone> HeavyHitters<T> {
     /// At most 4096 distinct retained keys.
     pub fn new(capacity: usize) -> Result<Self, crate::Error> {
@@ -38,7 +47,12 @@ impl<T: Eq + Clone> HeavyHitters<T> {
         entries
     }
 }
+/// Whether a status code means "blocked", also through a CNAME.
+pub fn is_blocked(status: u8) -> bool {
+    matches!(status, 2..=5 | 7)
+}
 /// Totals count consumed events, independent of recent-ring eviction and intern drops.
+#[derive(Default)]
 pub struct Stats {
     /// All consumed queries (not full-intake drops).
     pub total: u64,
@@ -52,27 +66,10 @@ pub struct Stats {
     pub statuses: [u64; 11],
     /// Approximate top domains, bounded to 128 retained names.
     pub domains: HeavyHitters<String>,
+    /// The same for blocked queries only.
+    pub blocked: HeavyHitters<String>,
     /// Approximate top clients, bounded to 128 addresses.
     pub clients: HeavyHitters<IpAddr>,
-}
-impl Default for Stats {
-    fn default() -> Self {
-        Self {
-            total: 0,
-            write_failures: 0,
-            intern_dropped: 0,
-            persistence_dropped: 0,
-            statuses: [0; 11],
-            domains: HeavyHitters {
-                entries: Vec::with_capacity(128),
-                capacity: 128,
-            },
-            clients: HeavyHitters {
-                entries: Vec::with_capacity(128),
-                capacity: 128,
-            },
-        }
-    }
 }
 impl Stats {
     pub(crate) fn record(&mut self, name: &str, client: IpAddr, status: u8) {
@@ -81,6 +78,9 @@ impl Stats {
             *count = count.saturating_add(1);
         }
         self.domains.record(name.to_owned());
+        if is_blocked(status) {
+            self.blocked.record(name.to_owned());
+        }
         self.clients.record(client);
     }
 }

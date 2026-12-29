@@ -185,6 +185,12 @@ impl Log {
         &self.stats
     }
 
+    /// Events lost anywhere: before the ring, or only for the history.
+    pub fn dropped(&self) -> u64 {
+        let stats = &self.stats;
+        self.intake.dropped() + stats.intern_dropped + stats.persistence_dropped
+    }
+
     /// Events retained in the recent ring.
     pub fn len(&self) -> usize {
         self.ring.len()

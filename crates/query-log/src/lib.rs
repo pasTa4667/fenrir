@@ -3,8 +3,9 @@ mod flush;
 mod intern;
 mod ring;
 mod stats;
+pub use flush::Read;
 pub use ring::{Limits, Log, Sink};
-pub use stats::{HeavyHitters, Stats};
+pub use stats::{HeavyHitters, Stats, is_blocked};
 
 /// Collector configuration or durable-write error.
 #[derive(Debug, thiserror::Error)]

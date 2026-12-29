@@ -94,6 +94,14 @@ impl<T: Transport> Forwarder<T> {
         &self.upstreams
     }
 
+    /// Each upstream's smoothed RTT, and whether it's in use now, in configuration order.
+    pub fn health(&self) -> impl Iterator<Item = (Option<Duration>, bool)> {
+        let now = Instant::now();
+        self.health
+            .iter()
+            .map(move |h| (h.srtt(), h.available(now)))
+    }
+
     /// The next upstream to try (SPEC-upstream §6), or `None` if every one failed fast.
     ///
     /// Candidates are the upstreams not failed in this query and not yet tried in this round

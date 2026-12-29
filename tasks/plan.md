@@ -645,7 +645,7 @@ Full detail is in [`todo.md`](todo.md). Checkpoint letters continue from M4.
 - [x] M5.9 `fenrir query`: why is this blocked?
 
 **Phase X: Visibility**
-- [ ] M5.10 Numbers in `fenrir status`
+- [x] M5.10 Numbers in `fenrir status`
 - [ ] M5.11 `fenrir log tail` and `log search`
 - [ ] M5.12 `fenrir blocking off --for 5m`
 

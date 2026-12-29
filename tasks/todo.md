@@ -2405,16 +2405,16 @@ printing.
 
 ## Phase X: Visibility
 
-### - [ ] M5.10 Numbers in `fenrir status`
+### - [x] M5.10 Numbers in `fenrir status`
 
 **Description:** Totals, top lists and upstream health (SPEC-api §4).
 
 **Acceptance criteria:**
-- [ ] Shows everything SPEC-api §4 lists, with top lists marked as estimates
+- [x] Shows everything SPEC-api §4 lists, with top lists marked as estimates
 
 **Verification:**
-- [ ] E2E: a known mix of blocked, cached, local and forwarded queries gives exactly those totals
-- [ ] The zero-allocation tests still pass
+- [x] E2E: a known mix of blocked, cached, local and forwarded queries gives exactly those totals
+- [x] The zero-allocation tests still pass
 
 **Dependencies:** M5.6
 

@@ -32,6 +32,7 @@ async fn final_drain_is_durable_and_failed_writer_is_reported() {
             handle.clone(),
             std::time::Duration::from_secs(60),
             std::time::Duration::from_secs(30 * 86400),
+            tokio::sync::mpsc::channel(1).1,
             async {},
         )
         .await
@@ -52,6 +53,7 @@ async fn final_drain_is_durable_and_failed_writer_is_reported() {
             handle,
             std::time::Duration::from_secs(60),
             std::time::Duration::from_secs(1),
+            tokio::sync::mpsc::channel(1).1,
             async {}
         )
         .await

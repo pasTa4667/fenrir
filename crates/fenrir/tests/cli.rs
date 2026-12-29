@@ -8,7 +8,7 @@ mod common;
 use std::os::unix::fs::PermissionsExt;
 
 use common::{BLOCKED, FORWARDED, Fenrir, ListServer, ask, has_v6, temp_dir};
-use fenrir_testkit::FakeUpstream;
+use fenrir_testkit::{FakeUpstream, Script};
 
 #[tokio::test(flavor = "local")]
 async fn rules_apply_to_the_next_query_and_survive_a_restart() -> Result<(), String> {
@@ -336,5 +336,60 @@ async fn query_explains_every_step_and_agrees_with_dns() -> Result<(), String> {
         "{as_other}"
     );
     assert!(f.cli(&["query", "not a name"]).await.is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "local")]
+async fn status_counts_exactly_what_was_asked() -> Result<(), String> {
+    let upstream = FakeUpstream::start().await;
+    let f = Fenrir::start(temp_dir("cli-status"), upstream.addr(), "").await;
+    let status = async || -> fenrir_api::Status {
+        serde_json::from_str(&f.cli(&["status", "--json"]).await.unwrap()).unwrap()
+    };
+    f.cli(&["deny", "add", "denied.test"]).await?;
+    f.cli(&["deny", "add", "--regex", "^re-"]).await?;
+    f.cli(&["record", "add", "nas.home", "A", "192.168.1.10"])
+        .await?;
+    upstream.script("refused.test", Script::Rcode(5));
+    // The queries that waited for the start.
+    let before = status().await.queries;
+    for (name, times) in [
+        ("a.test", 3), // forwarded once, then cached
+        ("b.test", 1),
+        ("denied.test", 4),
+        ("re-x.test", 1),
+        ("mask.icloud.com", 1),
+        ("nas.home", 2),
+        ("refused.test", 1),
+    ] {
+        for _ in 0..times {
+            ask(f.dns, name).await;
+        }
+    }
+    f.cli(&["query", "never-asked.test"]).await?;
+    let s = status().await;
+    let counts: Vec<u64> = s.queries.iter().zip(before).map(|(a, b)| a - b).collect();
+    assert_eq!(counts, [2, 2, 0, 4, 1, 1, 2, 0, 0, 0, 1]);
+    assert_eq!(
+        (s.top_blocked[0].name.as_str(), s.top_blocked[0].count),
+        ("denied.test", 4)
+    );
+    assert!(
+        s.top_domains
+            .iter()
+            .all(|t| t.name != "never-asked.test" && t.error == 0)
+    );
+    assert_eq!(s.top_clients[0].name, "127.0.0.1");
+    assert_eq!(s.log_dropped, 0);
+    assert_eq!(s.upstreams[0].address, upstream.addr().to_string());
+    assert!(s.upstreams[0].healthy && s.upstreams[0].rtt_ms.is_some());
+
+    let text = f.cli(&["status"]).await?;
+    for part in [
+        "  blocked (name)     4",
+        "Top blocked names (estimates)\ndenied.test",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
     Ok(())
 }
